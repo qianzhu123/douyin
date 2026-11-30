@@ -44,6 +44,20 @@ _cdp_live_cache: dict = {}
 # CDP 解析失败事件限频状态 (全体目标共享一条计时器)
 _cdp_err_state: dict = {"ts": 0.0}
 
+# 模块级事件注入点: redpacket_monitor 等"没有 LiveMonitor 实例"的模块把
+# 红包/福袋事件塞进面板事件流 (app.py 启动时把实例的 _add_event 绑进来)
+_shared_event_sink = None
+
+
+def push_shared_event(level: str, message: str, room_id: str = "") -> None:
+    """外部模块 → LiveMonitor 事件流 (无实例也能报; 实例未启动则静默丢弃)。"""
+    sink = _shared_event_sink
+    if sink:
+        try:
+            sink(level, message, room_id)
+        except Exception:
+            pass
+
 
 def _cdp_sweep_wedged_pages(max_probe_s: float = 3.0) -> int:
     """探测并关闭共享 CDP Chrome (9222) 里僵死的 page target。
@@ -283,6 +297,15 @@ class LiveMonitor:
             self._thread = threading.Thread(target=self._loop, daemon=True,
                                             name="live-monitor")
             self._thread.start()
+            # 红包/福袋监听 (2026-11-29): 绑定共享事件 sink, ws 挂载延迟到开播
+            try:
+                from . import redpacket_monitor as _rpm
+                import sys as _sys
+                _self_mod = _sys.modules[__name__]
+                _self_mod._shared_event_sink = self._add_event
+                _rpm.get_monitor()  # 惰性单例 (不挂任何房间, 等 _live_events 开播触发)
+            except Exception:
+                pass
             return {"started": True, "interval": interval, "rooms": len(clean)}
 
     def stop(self) -> dict:
@@ -291,7 +314,13 @@ class LiveMonitor:
                 self._state["running"] = False
                 self._state["ended_at"] = time.time()
                 self._add_event("info", "监控已停止")
-            return {"running": False}
+        # 红包/福袋 ws 监听一并全摘
+        try:
+            from .redpacket_monitor import get_monitor
+            get_monitor().stop_all()
+        except Exception:
+            pass
+        return {"running": False}
 
     def clear_events(self) -> dict:
         """清空事件日志 (2026-11-17 用户反馈: 失败日志刷屏且无法清除)。"""
@@ -608,16 +637,34 @@ class LiveMonitor:
 
     def _live_events(self, rid: str, st: dict, live: bool, title: str,
                      viewers_int) -> None:
-        """开播/下播/标题变化 (从 _snapshot 抽出, feed 兜底路径复用)。"""
+        """开播/下播/标题变化 (从 _snapshot 抽出, feed 兜底路径复用)。
+        开播 → 给该房间挂 e155 ws 红包/福袋监听; 下播 → 摘。"""
         if live and not st["was_live"]:
             self._add_event("live", f"{st['label']} 开播: {title}", rid)
+            self._mount_rp(rid, st["label"])
         elif not live and st["was_live"]:
             self._add_event("offline", f"{st['label']} 已下播 (监控自动结束)", rid)
+            self._unmount_rp(rid)
             self._remove_locked(st["sec_uid"], f"{st['label']} 下播自动关闭")
         st["was_live"] = live
         if st["title"] and title and title != st["title"]:
             self._add_event("info", f"{st['label']} 改标题: {title[:30]}", rid)
         st["title"] = title
+
+    def _mount_rp(self, rid: str, label: str) -> None:
+        """开播房间挂红包/福袋 ws 监听 (失败不影响监控主循环)。"""
+        try:
+            from .redpacket_monitor import get_monitor
+            get_monitor().mount(rid, label)
+        except Exception:
+            pass
+
+    def _unmount_rp(self, rid: str) -> None:
+        try:
+            from .redpacket_monitor import get_monitor
+            get_monitor().unmount(rid)
+        except Exception:
+            pass
 
     def _write_back(self, sec_uid: str, live: bool, viewers_int: int | None,
                     brief: dict) -> None:

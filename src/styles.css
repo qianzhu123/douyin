@@ -1042,6 +1042,8 @@ button:disabled {
 .lm-event.lm-live .lm-ev-msg { color: #1a9c5b; font-weight: 600; }
 .lm-event.lm-off .lm-ev-msg { color: #b0483c; }
 .lm-event.lm-err .lm-ev-msg { color: #c2872b; }
+/* 红包/福袋事件 (redpacket_monitor 推入): 醒目橙红 + 加粗 */
+.lm-event.lm-redpacket .lm-ev-msg { color: #d63031; font-weight: 700; }
 /* 直播监控嵌入账户列表形态 */
 .live-monitor-box.embedded {
   border: 1px solid #e3eef9; border-radius: 10px;

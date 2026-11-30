@@ -1167,6 +1167,7 @@ function LiveMonitorPanel({ embedded }) {
   // 主播库形态 (2026-11-07 用户定论): 目标从主播库弹窗勾选「加入监控」, 加入即监控;
   // 不再有"全量开关/临时粘贴目标"。下播后该目标由后端自动关闭 (live_monitor._remove_locked)。
   const [status, setStatus] = React.useState(null); // 后端 /api/live-monitor/status
+  const [rpStatus, setRpStatus] = React.useState(null); // /api/redpacket/status (红包/福袋 ws 监听)
   const [busy, setBusy] = React.useState(false);
   const [removingUid, setRemovingUid] = React.useState('');
   const [err, setErr] = React.useState('');
@@ -1195,7 +1196,11 @@ function LiveMonitorPanel({ embedded }) {
   React.useEffect(() => {
     // 轮询状态: 统一 5s (2026-11-08: 空闲 30s 太钝, 加入目标后要等 30s 才显示监控中)
     const t = setInterval(loadStatus, 5000);
-    return () => clearInterval(t);
+    // 红包/福袋 ws 监听状态跟随同一节拍 (便宜: 本地 GET, 0 浏览器)
+    const t2 = setInterval(() => {
+      fetch(`${API_BASE}/api/redpacket/status`).then((r) => r.json()).then(setRpStatus).catch(() => {});
+    }, 5000);
+    return () => { clearInterval(t); clearInterval(t2); };
   }, [loadStatus]);
 
   const stopMonitor = async () => {
@@ -1230,7 +1235,7 @@ function LiveMonitorPanel({ embedded }) {
   const rooms = (status && status.rooms) || [];
   const events = (status && status.events) || [];
   const fmtT = (ts) => (ts ? fmtDayTime(ts * 1000) : '—');
-  const levelColor = (lv) => (lv === 'live' ? 'lm-live' : lv === 'offline' ? 'lm-off' : lv === 'error' ? 'lm-err' : '');
+  const levelColor = (lv) => (lv === 'redpacket' ? 'lm-redpacket' : lv === 'live' ? 'lm-live' : lv === 'offline' ? 'lm-off' : lv === 'error' ? 'lm-err' : '');
 
   return (
     <div className={`live-monitor-box${embedded ? ' embedded' : ''}`}>
@@ -1240,6 +1245,7 @@ function LiveMonitorPanel({ embedded }) {
           {running
             ? `监控中 · ${rooms.length} 目标 · 间隔 ${status.interval}s`
             : '空闲 · 从主播库加入主播后自动开始轮询（零浏览器直连）'}
+          {rpStatus && rpStatus.count > 0 && ` · 💰红包监听 ${rpStatus.count} 房`}
         </span>
         <span className="lm-spacer" />
         {events.length > 0 && (
@@ -1289,7 +1295,7 @@ function LiveMonitorPanel({ embedded }) {
           {events.slice().reverse().map((e, i) => (
             <div key={i} className={`lm-event ${levelColor(e.level)}`}>
               <span className="lm-ev-time">{fmtT(e.time)}</span>
-              <span className="lm-ev-msg">{e.message}</span>
+              <span className="lm-ev-msg">{e.level === 'redpacket' ? `💰 ${e.message}` : e.message}</span>
             </div>
           ))}
         </div>

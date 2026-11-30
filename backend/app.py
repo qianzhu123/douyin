@@ -1039,6 +1039,13 @@ def live_monitor_clear_events() -> dict:
     return _live_monitor.clear_events()
 
 
+@app.get("/api/redpacket/status")
+def redpacket_status() -> dict:
+    """红包/福袋 ws 监听状态 (哪些开播房间挂着 e155 监听器)。"""
+    from .redpacket_monitor import get_monitor
+    return get_monitor().status()
+
+
 # /api/live-monitor/candidates 已删 (2026-11-05): 候选 chip 选主播形态废弃,
 # 监控目标 = 账户列表全部 (前端 /api/users 直取) + 粘贴解析 (/api/users/resolve-link)。
 
