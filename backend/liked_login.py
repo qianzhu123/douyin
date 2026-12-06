@@ -20,6 +20,7 @@ import threading
 import time
 
 from . import liked_profiles as _lp
+from .cdp_guard import guarded_connect_sync  # 僵死页签守卫 (2026-12-06 事故)
 
 WAIT_SECONDS = 300
 LOGIN_URL = "https://www.douyin.com/login_page?service=https%3A%2F%2Fwww.douyin.com"
@@ -184,7 +185,8 @@ class LikedQrSession:
         if not _lp.cdp_alive() or _lp.active_slot() != int(slot):
             return False
         try:
-            b = pw.chromium.connect_over_cdp(_lp.CDP)
+            b = guarded_connect_sync(pw.chromium, _lp.CDP,
+                                     timeout_ms=30000)
             ctx = b.contexts[0]
             ctx.add_cookies(cookies)
             return True

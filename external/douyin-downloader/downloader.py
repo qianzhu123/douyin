@@ -1110,7 +1110,15 @@ def download_douyin(url: str, output_dir: str = "", mode: int = 1,
         if _cdp:
             try:
                 _print(f"[*] 尝试 CDP 连接常驻 Chrome: {_cdp}")
-                browser = p.chromium.connect_over_cdp(_cdp)
+                import sys as _sys, os as _os
+                _backend = _os.path.normpath(_os.path.join(_os.path.dirname(__file__), "..", "..", "backend"))
+                if _backend not in _sys.path:
+                    _sys.path.insert(0, _backend)
+                try:
+                    from cdp_guard import guarded_connect_sync  # 僵死页签守卫
+                    browser = guarded_connect_sync(p.chromium, _cdp, timeout_ms=20000)
+                except ImportError:
+                    browser = p.chromium.connect_over_cdp(_cdp, timeout=20000)
                 # CDP 模式下 browser.new_context() 会在常驻 Chrome 弹出一个可见窗口，
                 # 不符合"下载静默"的要求。改为复用常驻 Chrome 已有的默认 context，
                 # 仅在其上 new_page() —— 新页在常驻 Chrome 内打开但不弹独立窗口，

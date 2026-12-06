@@ -35,6 +35,7 @@ import re
 from typing import Any, Callable
 
 from .config import CDP_PROBE_URL  # noqa: F401  (探活一致性引用)
+from .cdp_guard import guarded_connect_async  # 僵死页签守卫 (2026-12-06 事故)
 import httpx
 
 CDP = "http://127.0.0.1:9222"
@@ -151,7 +152,8 @@ def fetch_liked_items(kind: str = "like", target: int = 16,
         from playwright.async_api import async_playwright
 
         async with async_playwright() as pw:
-            browser = await pw.chromium.connect_over_cdp(CDP)
+            browser = await guarded_connect_async(pw.chromium, CDP,
+                                                  timeout_ms=30000)
             context = browser.contexts[0]
             page = await context.new_page()
 

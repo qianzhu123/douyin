@@ -21,6 +21,7 @@ import time
 from collections import deque
 
 from .live_analysis import _http, common_q, _room_brief, _pick_token, BASE
+from .cdp_guard import sweep_wedged_pages, guarded_connect_async
 from .aweme_read import _req_direct_lab
 
 # 单房间两次 enter 最小间隔 (礼貌; 用户 interval 低于此值会被钳到该值)
@@ -60,62 +61,8 @@ def push_shared_event(level: str, message: str, room_id: str = "") -> None:
 
 
 def _cdp_sweep_wedged_pages(max_probe_s: float = 3.0) -> int:
-    """探测并关闭共享 CDP Chrome (9222) 里僵死的 page target。
-
-    playwright connect_over_cdp 要等 auto-attach 在**所有** page target 上
-    完成初始化: 只要有一个渲染进程挂死 (如遗留的 live.douyin.com 页签),
-    整个 connect 就 Timeout, 尽管 HTTP /json/version 依然秒回。
-    2026-11-18 实测: 3 个遗留 live 页把所有解析拖死 (Timeout 5000ms)。
-
-    对每个 page target 用裸 WebSocket 发 Runtime.evaluate('1+1'),
-    超时/答非 '2' 判僵死, 经 /json/close/{id} 关闭。返回关闭数。
-    """
-    import httpx
-    from websocket import create_connection  # websocket-client
-
-    # trust_env=False: 环境代理 (Clash 7897) 会劫持 127.0.0.1 请求致超时
-    try:
-        targets = httpx.get("http://127.0.0.1:9222/json/list", timeout=3,
-                            trust_env=False).json()
-    except Exception:
-        return 0
-    closed = 0
-    for t in targets:
-        if t.get("type") != "page":
-            continue
-        ws_url = t.get("webSocketDebuggerUrl") or ""
-        tid = t.get("id") or ""
-        if not ws_url or not tid:
-            continue
-        ok = False
-        try:
-            ws = create_connection(ws_url, timeout=max_probe_s)
-            try:
-                ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
-                                    "params": {"expression": "1+1",
-                                               "returnByValue": True}}))
-                deadline = time.time() + max_probe_s
-                while time.time() < deadline:
-                    msg = json.loads(ws.recv())
-                    if msg.get("id") == 1:
-                        val = (msg.get("result", {}).get("result", {}) or {}).get("value")
-                        ok = (val == 2)
-                        break
-            finally:
-                try:
-                    ws.close()
-                except Exception:
-                    pass
-        except Exception:
-            ok = False
-        if not ok:
-            try:
-                httpx.get(f"http://127.0.0.1:9222/json/close/{tid}", timeout=3,
-                          trust_env=False)
-                closed += 1
-            except Exception:
-                pass
-    return closed
+    """兼容转发: 实现收编进 cdp_guard.sweep_wedged_pages (2026-12-06)。"""
+    return sweep_wedged_pages(max_probe_s=max_probe_s)
 
 
 def cached_web_rid(sec_uid: str) -> str:
@@ -145,8 +92,8 @@ def _resolve_room_via_cdp(sec_uid: str, label: str, add_event) -> str:
     async def _run():
         from playwright.async_api import async_playwright
         async with async_playwright() as pw:
-            browser = await pw.chromium.connect_over_cdp(
-                "http://127.0.0.1:9222", timeout=15000)
+            browser = await guarded_connect_async(
+                pw.chromium, timeout_ms=15000)
             ctx = browser.contexts[0]
             page = await ctx.new_page()
             try:
@@ -226,8 +173,8 @@ def _cdp_cookie_header() -> str:
     async def _run():
         from playwright.async_api import async_playwright
         async with async_playwright() as pw:
-            browser = await pw.chromium.connect_over_cdp(
-                "http://127.0.0.1:9222", timeout=5000)
+            browser = await guarded_connect_async(
+                pw.chromium, timeout_ms=5000)
             ctx = browser.contexts[0]
             cks = await ctx.cookies("https://www.douyin.com")
             return "; ".join(f"{c['name']}={c['value']}" for c in cks)

@@ -27,6 +27,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from .cdp_guard import guarded_connect_async  # 僵死页签守卫 (2026-12-06 事故)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROFILE_ROOT = PROJECT_ROOT / "external" / "douyin-user-search"
 CHROME_EXE = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / \
@@ -327,7 +329,8 @@ def login_state(with_profile: bool = True) -> dict:
     async def _run():
         from playwright.async_api import async_playwright
         async with async_playwright() as pw:
-            b = await pw.chromium.connect_over_cdp(CDP)
+            b = await guarded_connect_async(pw.chromium, CDP,
+                                            timeout_ms=30000)
             ctx = b.contexts[0]
             cks = await ctx.cookies("https://www.douyin.com")
             logged = any(c.get("name") in ("sessionid", "sid_tt") and c.get("value")

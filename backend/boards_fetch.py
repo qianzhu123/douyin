@@ -519,7 +519,8 @@ async def _acquire_page(p, timeout_ms: int):
         pass
     if cdp_alive:
         try:
-            browser = await p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+            from .cdp_guard import guarded_connect_async
+            browser = await guarded_connect_async(p.chromium, timeout_ms=20000)
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             page = await context.new_page()
             await page.set_viewport_size({"width": 1600, "height": 1000})

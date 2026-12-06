@@ -189,7 +189,8 @@ class MonitorService:
                 context = None
                 if self._cdp_alive():
                     try:
-                        browser = await playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
+                        from .cdp_guard import guarded_connect_async
+                        browser = await guarded_connect_async(playwright.chromium, timeout_ms=20000)
                         context = browser.contexts[0] if browser.contexts else await browser.new_context()
                     except Exception:
                         browser = None
@@ -1095,7 +1096,8 @@ def preview_douyin_url(module: Any, url: str) -> dict[str, Any]:
     try:
         if _cdp:
             try:
-                browser = playwright.chromium.connect_over_cdp(_cdp)
+                from .cdp_guard import guarded_connect_sync
+                browser = guarded_connect_sync(playwright.chromium, _cdp, timeout_ms=20000)
                 ctxs = browser.contexts
                 if ctxs:
                     context = ctxs[0]
