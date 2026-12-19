@@ -379,6 +379,41 @@ def _pick_live_token() -> str:
     raise RuntimeError("all fansclub tokens dead, recapture required")
 
 
+_ID_ALIAS_PATH = None
+
+
+def _id_alias_cache_path():
+    global _ID_ALIAS_PATH
+    if _ID_ALIAS_PATH is None:
+        _ID_ALIAS_PATH = (Path(__file__).resolve().parent.parent
+                          / "data" / "id_alias_cache.json")
+    return _ID_ALIAS_PATH
+
+
+def _alias_lookup(douyin_id: str) -> dict | None:
+    """douyin_id/nickname -> {sec_uid, uid, nickname} from past successes."""
+    cache = _load_json_file(_id_alias_cache_path(), {})
+    hit = cache.get(douyin_id.strip().lower())
+    if hit and hit.get("sec_uid"):
+        return hit
+    return None
+
+
+def _alias_store(douyin_id: str, sec_uid: str, uid: str, nickname: str) -> None:
+    if not douyin_id or not sec_uid:
+        return
+    try:
+        p = _id_alias_cache_path()
+        cache = _load_json_file(p, {})
+        cache[str(douyin_id).strip().lower()] = {
+            "sec_uid": sec_uid, "uid": str(uid or ""),
+            "nickname": nickname or "", "ts": int(time.time())}
+        p.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
+                     encoding="utf-8")
+    except Exception:
+        pass
+
+
 def fandoms_of(uid: str, token: str) -> list[dict]:
     """任意用户的全部粉丝团 (fandom 域; X-Tt-Token 即可)."""
     out, offset = [], 0
@@ -486,11 +521,17 @@ def query_user(raw_text: str) -> dict:
                     "reason": "sec_uid 解析 uid 失败 (签名/网络)", "user": None,
                     "clubs": [], "errors": []}
     elif parsed["kind"] == "douyin_id":
-        # 2026-11-26: v2 搜索通道打通 (t10, e125 新鲜 ticket 头组) — 名称/字母号首选,
-        # sug 联想降级为第二路 (sug 对字母号不下发账号卡的老结论仍对 sug 本身成立)
-        sec = _resolve_via_name_search(parsed["value"])
+        # 2026-12-20: alias cache first - past successful resolutions of the
+        # same douyin_id/nickname resolve instantly, immune to search recall
+        # drift (the recurring "same person queried before now fails" case).
+        alias = _alias_lookup(parsed["value"])
+        sec = alias["sec_uid"] if alias else None
         if not sec:
-            sec = resolve_douyin_id(parsed["value"])
+            # 2026-11-26: v2 搜索通道打通 (t10, e125 新鲜 ticket 头组) — 名称/字母号首选,
+            # sug 联想降级为第二路 (sug 对字母号不下发账号卡的老结论仍对 sug 本身成立)
+            sec = _resolve_via_name_search(parsed["value"])
+            if not sec:
+                sec = resolve_douyin_id(parsed["value"])
         if not sec:
             if parsed["value"].isdigit():
                 reason = ("抖音号未匹配到用户 — 确认号码无误 (数字抖音号偶发限频, 可重试), "
@@ -701,6 +742,14 @@ def query_user(raw_text: str) -> dict:
         qlm = query_lib_membership(uid, token)
     except Exception as exc:
         errors.append(f"查询库粉丝团探测: {str(exc)[:80]}")
+
+    # remember this input -> identity mapping so repeat queries never depend
+    # on search recall again
+    try:
+        _alias_store(raw_text, user.get("sec_uid") or sec_seen or "",
+                     uid, user.get("nickname") or "")
+    except Exception:
+        pass
 
     return {"ok": True, "input": raw_text, "user": user, "clubs": clubs,
             "query_lib_membership": qlm,
