@@ -89,6 +89,26 @@ def _resolve_room_via_cdp(sec_uid: str, label: str, add_event) -> str:
     if cached and now - cached[2] < _CDP_RESOLVE_TTL_S:
         return cached[0]
 
+    # 2026-12-20: protocol-first - profile_oracle returns live_status +
+    # room_id directly (device-verified 12-19/20: live -> room_id, offline
+    # -> 0). No browser. The CDP path below stays as fallback because the
+    # node driver inside uvicorn has been dying per tick ("Connection closed
+    # while reading from the driver") while standalone replays work.
+    try:
+        from .oracle_reads import profile_oracle
+        prof = profile_oracle(sec_uid) or {}
+        ls = prof.get("live_status")
+        rid_o = str(prof.get("room_id") or prof.get("room_id_str") or "")
+        if ls == 1 and rid_o:
+            _cdp_live_cache[sec_uid] = (rid_o, "", now)
+            return rid_o
+        if ls == 0:
+            _cdp_live_cache[sec_uid] = ("", "", now)
+            return ""
+        # ls None/other -> oracle inconclusive, fall through to CDP
+    except Exception:
+        pass
+
     async def _run():
         from playwright.async_api import async_playwright
         async with async_playwright() as pw:
