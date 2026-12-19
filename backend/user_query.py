@@ -180,10 +180,51 @@ def _resolve_via_name_search(text: str) -> str | None:
     不再盲取首卡 — v2 用户卡语义下首卡未命中即说明搜索没认出目标 (a307 事故:
     首卡是无关者, 盲取把陌生人当成了查询对象)。
     """
+    users: list[dict] = []
     try:
         from . import name_search_v2
-        users = name_search_v2.search_user(text, count=10)
+        users = name_search_v2.search_user(text, count=10) or []
     except Exception:
+        users = []
+    if not users:
+        # 2026-12-18: name_search_v2 通道已死 (e125 头组 18.6 天) — 回落
+        # search_oracle (设备 oracle 链, 设备在场时可用)。
+        try:
+            from . import search_oracle
+            d = search_oracle.search(text, count=20)
+            # 深扫全部 user 卡 (unique_id/nickname 精确匹配在下方统一做)
+            found: dict[str, dict] = {}
+
+            def _walk(o):
+                if isinstance(o, dict):
+                    s = o.get("sec_uid")
+                    if s and str(s).startswith("MS4w") and s not in found:
+                        found[s] = {"unique_id": o.get("unique_id") or o.get("short_id"),
+                                    "nickname": o.get("nickname") or o.get("name"),
+                                    "sec_uid": s}
+                    for v in o.values():
+                        _walk(v)
+                elif isinstance(o, list):
+                    for v in o:
+                        _walk(v)
+
+            _walk(d.get("business_data") or d.get("data") or [])
+            users = list(found.values())
+            # 2026-12-18: 用户卡排序洗牌 — 目标可能不以首卡出现, 甚至不以
+            # user_card 形态出现 (藏在 related/author 深处)。精确匹配扩展:
+            # unique_id/nickname 之外, 也认 uid 精确值 (纯数字输入场景)。
+            want_uid = text.strip() if text.strip().isdigit() else None
+            extra = []
+            for s, u in found.items():
+                uid_v = str(u.get("uid") or "")
+                if want_uid and uid_v == want_uid and s not in {x.get("sec_uid") for x in users}:
+                    extra.append({"sec_uid": s, "uid": uid_v,
+                                  "unique_id": u.get("unique_id"),
+                                  "nickname": u.get("nickname")})
+            users.extend(extra)
+        except Exception:
+            users = []
+    if not users:
         return None
     want = text.strip().lower()
     if not want:
@@ -193,6 +234,20 @@ def _resolve_via_name_search(text: str) -> str | None:
             v = (u.get(k) or "").strip().lower()
             if v and v == want:
                 return u.get("sec_uid") or None
+    # 2026-12-18 终手: 搜索响应里的 unique_id 可能是 short_id (非抖音号),
+    # 精确匹配会漏。取候选 sec_uid 逐个 profile 验证 unique_id (≤3 个,
+    # oracle 链)。确定性收口。
+    try:
+        from .oracle_reads import profile_oracle
+        cands = [u.get("sec_uid") for u in users
+                 if u.get("sec_uid") and (u.get("nickname") or "").strip()][:3]
+        for sec in cands:
+            prof = profile_oracle(sec) or {}
+            for k in ("unique_id", "short_id"):
+                if str(prof.get(k) or "").strip().lower() == want:
+                    return sec
+    except Exception:
+        pass
     return None
 
 
@@ -231,13 +286,26 @@ def resolve_uid(sec_uid: str, token: str) -> str | None:
     """
     q = _common_q(sec_user_id=sec_uid, source_type=4)
     url = "https://aweme.snssdk.com/aweme/v1/user/profile/other/?" + urlencode(q)
+    d = None
     try:
         d = _signed_get(url)
     except Exception:
-        return None
+        d = None
     u = (d.get("user") or {}) if isinstance(d, dict) else {}
     uid = u.get("uid") or u.get("id_str") or u.get("id")
-    return str(uid) if uid else None
+    if uid:
+        return str(uid)
+    # 2026-12-18: unidbg 签名器 NEPTUNE 漂移已死 + profile/other 软壳 user:{} —
+    # 回落设备 oracle 链 (oracle 七头 + e125 头族, 实测 sc=0 真档案)。
+    try:
+        from . import _oracle_profile  # noqa: F401  (lazy module below)
+    except ImportError:
+        pass
+    try:
+        from .oracle_reads import resolve_uid_oracle
+        return resolve_uid_oracle(sec_uid)
+    except Exception:
+        return None
 
 
 # ---- 三段查询 ----
@@ -393,8 +461,9 @@ def query_user(raw_text: str) -> dict:
                 reason = ("抖音号未匹配到用户 — 确认号码无误 (数字抖音号偶发限频, 可重试), "
                           "或改用「分享链接」粘贴")
             else:
-                reason = ("抖音号搜索未命中 — 确认号码/名称无误后重试, "
-                          "或改用「分享链接」/主页链接粘贴")
+                reason = ("抖音号搜索未命中 — 搜索引擎未召回该用户 (召回池漂移, "
+                          "换时段重试可能命中), 或改用「分享链接」/主页链接粘贴 "
+                          "(确定性解析)")
             return {"ok": False, "input": raw_text, "reason": reason,
                     "user": None, "clubs": [], "errors": []}
         sec_seen = sec
@@ -441,7 +510,16 @@ def query_user(raw_text: str) -> dict:
         if pg:
             user.update(pg)
     except Exception as exc:
-        errors.append(f"消费等级: {str(exc)[:120]}")
+        # 2026-12-19: unidbg 签名器已死 (NEPTUNE) — 回落 oracle 链 (设备在场时可用)
+        try:
+            from .oracle_reads import pay_grade_oracle
+            pg2 = pay_grade_oracle(uid)
+            if pg2:
+                user.update(pg2)
+            else:
+                errors.append(f"消费等级: oracle 链也失败 (设备未运行/头族过期)")
+        except Exception as exc2:
+            errors.append(f"消费等级: {str(exc)[:60]} / oracle: {str(exc2)[:60]}")
 
     # 3. 粉丝团 — 2026-11-24 重构 (实测纠正 e122 错误结论):
 # ent/fandom/user/fandoms/?uid= 对 uid 参数免疫, 恒返回 token 本人团列表

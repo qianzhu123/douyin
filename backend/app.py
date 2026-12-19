@@ -11,6 +11,12 @@ app = FastAPI(title="Douyin Monitor Dashboard")
 monitor_service = MonitorService()
 download_service = DownloadService()
 
+# PK 场次记录器 (2026-12-12): tail e155 JSONL 聚合任意主播 PK 战况, 启动即转
+from .pk_recorder import get_recorder as _pk_recorder  # noqa: E402
+_pk_recorder()
+
+# 监控目标开机恢复: 见文件后文 _restore_monitor_targets (在 _live_monitor 实例化后调用)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -64,16 +70,32 @@ async def search_users(payload: SearchUsersRequest) -> dict:
         progress.steps.append(ProgressStep(step="validate", status="error", message="关键词为空", level="error"))
         raise HTTPException(status_code=400, detail={"error": "Search keyword is required.", "progress": progress.model_dump()})
     progress.steps.append(ProgressStep(step="validate", status="done", message="关键词合法"))
-    progress.steps.append(ProgressStep(step="playwright", status="running", message="准备启动浏览器"))
+    # 2026-12-19: 协议链优先 (search_oracle, 真机 harvest) — 浏览器通道被
+    # douyin.com 全域验证码墙挡死, 协议链无浏览器依赖。失败回落浏览器。
+    progress.steps.append(ProgressStep(step="protocol", status="running", message="协议链搜索中"))
+    candidates = []
+    protocol_error = None
     try:
-        candidates = await monitor_service.search_users(payload.keyword)
+        from .search_users_protocol import search_candidates
+        import asyncio as _aio
+        candidates = await _aio.to_thread(search_candidates, payload.keyword)
+        progress.steps.append(ProgressStep(step="protocol", status="done",
+                                           message=f"协议链返回 {len(candidates)} 条候选"))
+    except Exception as exc:
+        protocol_error = str(exc)[:100]
+        progress.steps.append(ProgressStep(step="protocol", status="error",
+                                           message=f"协议链失败: {protocol_error}", level="info"))
+    if not candidates:
+        progress.steps.append(ProgressStep(step="playwright", status="running", message="准备启动浏览器 (回落)"))
+    try:
+        if not candidates:
+            candidates = await monitor_service.search_users(payload.keyword)
     except ValueError as exc:
         progress.steps.append(ProgressStep(step="playwright", status="error", message=str(exc), level="error"))
         raise HTTPException(status_code=400, detail={"error": str(exc), "progress": progress.model_dump()}) from exc
     except RuntimeError as exc:
         progress.steps.append(ProgressStep(step="search_response", status="error", message=str(exc), level="error"))
         raise HTTPException(status_code=502, detail={"error": str(exc), "progress": progress.model_dump()}) from exc
-    progress.steps.append(ProgressStep(step="playwright", status="done", message="浏览器已就绪"))
     progress.steps.append(ProgressStep(step="search_response", status="done", message=f"返回 {len(candidates)} 条候选用户"))
     return {"candidates": candidates, "progress": progress.model_dump()}
 
@@ -122,6 +144,19 @@ async def resolve_share_link(payload: SearchUsersRequest) -> dict:
     # (2026-11-05 实测: douyin.com 搜索页已强制登录, profile 会话被风控时全链路空转;
     #  三级模块各烧 20-50s 后超时 → 总卡 2 分钟, 故这里加 60s 总闸快速失败)
     async def _search_with_budget() -> dict:
+        # 2026-12-19: 协议链优先 (与 /api/users/search 同链)
+        try:
+            from .search_users_protocol import search_candidates
+            import asyncio as _aio2
+            cands = await _aio2.to_thread(search_candidates, text)
+            if cands:
+                from .schemas import SearchCandidate
+                c0 = dict(cands[0])
+                c0["unique_id"] = c0.get("douyin_id") or c0.get("unique_id") or ""
+                return {"kind": "candidate",
+                        "candidate": SearchCandidate(**c0).model_dump()}
+        except Exception:
+            pass  # 协议链失败 → 回落浏览器
         candidates = await monitor_service.search_users(text)
         if candidates:
             return {"kind": "candidate", "candidate": candidates[0].model_dump()}
@@ -134,7 +169,7 @@ async def resolve_share_link(payload: SearchUsersRequest) -> dict:
     except _asyncio.TimeoutError:
         raise HTTPException(
             status_code=503,
-            detail="搜索链路超时 (60s) — 多半被登录墙/验证码拦截。请改粘主页链接/短链/sec_uid, 或重登 external/douyin-user-search/douyin_profile (login.bat)",
+            detail="搜索链路超时 (60s) — 多半被登录墙/验证码拦截。请改粘主页链接/短链/sec_uid, 或先运行 backend/cdp_captcha.py restart_headed() 弹出可见窗口人工过验证码 (headless Chrome 里验证码看不到, 这是死锁根源)",
         )
     except HTTPException:
         raise
@@ -179,9 +214,35 @@ def live_monitor_add(payload: dict) -> dict:
     """主播库「加入监控」: 动态挂目标, 监控没跑就自动启动 (用户语义: 加入即监控)。"""
     sec_uid = str((payload or {}).get("sec_uid") or "").strip()
     label = str((payload or {}).get("label") or "").strip()
+    # redpacket 开关 (2026-12-11): 目标级红包/福袋监听, 默认开
+    redpacket = bool((payload or {}).get("redpacket", True))
     if not sec_uid:
         raise HTTPException(status_code=400, detail="sec_uid required")
-    return _live_monitor.add_target(sec_uid, label)
+    return _live_monitor.add_target(sec_uid, label, redpacket=redpacket)
+
+
+@app.post("/api/live-monitor/toggle-redpacket")
+def live_monitor_toggle_redpacket(payload: dict) -> dict:
+    """运行中切换某目标的红包/福袋通知 (2026-12-12): 只控通知不摘 ws —
+    e155 ws 保留 (PK 场次记录依赖), 关=静默, 开=恢复 toast+事件流。"""
+    sec_uid = str((payload or {}).get("sec_uid") or "").strip()
+    want = bool((payload or {}).get("redpacket", True))
+    if not sec_uid:
+        raise HTTPException(status_code=400, detail="sec_uid required")
+    mon = _live_monitor
+    with mon._lock:
+        st = mon._rooms.get(sec_uid)
+        if not st:
+            raise HTTPException(status_code=404, detail="not monitored")
+        st["redpacket"] = want
+        rid = st.get("resolved_rid") or st.get("room_id") or ""
+    if rid:
+        try:
+            from .redpacket_monitor import get_monitor
+            get_monitor().set_notify(rid, want)
+        except Exception:
+            pass
+    return {"ok": True, "sec_uid": sec_uid, "redpacket": want}
 
 
 @app.post("/api/live-monitor/remove")
@@ -1012,6 +1073,26 @@ from .schemas import LiveMonitorStartRequest
 _live_monitor = LiveMonitor()
 
 
+# 监控目标开机恢复 (2026-12-12): users.json monitor 位=True 的账户在启动时
+# 自动恢复轮询, 消除"库显示监控中/面板空闲"脱节 (2026-12-12 迪士尼实测踩中)
+def _restore_monitor_targets() -> None:
+    from .config import USERS_FILE
+    from .services import read_project_users
+    try:
+        targets = [{"sec_uid": u.sec_uid, "label": u.label or u.sec_uid[:12]}
+                   for u in read_project_users(USERS_FILE) if u.monitor]
+        if not targets:
+            return
+        r = _live_monitor.start(targets)
+        print(f"[restore] monitor targets restored: {r.get('rooms', 0)}",
+              flush=True)
+    except Exception as exc:
+        print(f"[restore] monitor restore failed: {str(exc)[:120]}", flush=True)
+
+
+_restore_monitor_targets()
+
+
 @app.post("/api/live-monitor/start")
 def live_monitor_start(payload: LiveMonitorStartRequest) -> dict:
     """启动直播监控 (后台线程直连快照; 开播/下播/观众变化事件)。"""
@@ -1175,6 +1256,8 @@ _RECAPTURE_SCRIPT = r"D:\code\android\androidre\douyin\tools\e120_recapture.py"
 _RECAPTURE_TOKEN_DIR = r"D:\code\android\androidre\douyin\logs\accounts"
 _recapture_lock = _threading.Lock()
 _recapture_state: dict = {"running": False, "current": "", "log": []}  # log: 已完成账户结果
+_recapture_stop = _threading.Event()     # 2026-12-14: 终止请求 (杀当前进程+队列不再继续)
+_recapture_proc: list = [None]           # 当前 e120 子进程引用 (供 stop kill)
 
 
 # ---- 榜单面板 (阶段一: 纯 web 可达榜单, 2026-11-15) ----
@@ -1289,6 +1372,24 @@ def pk_battle(web_rid: str = "") -> dict:
         return {"ok": False, "reason": str(exc)[:120]}
 
 
+@app.get("/api/pk/records")
+def pk_records() -> dict:
+    """PK 场次记录 (2026-12-12): e155 JSONL 聚合落库, 任意主播通用。"""
+    from .pk_recorder import get_recorder
+    return get_recorder().status()
+
+
+@app.post("/api/pk/records/delete")
+def pk_records_delete(payload: dict) -> dict:
+    """删除 PK 记录 (2026-12-12): {all:true} 清空 或 {room_id} 删该主播的。"""
+    from .pk_recorder import get_recorder
+    p = payload or {}
+    if not p.get("all") and not str(p.get("room_id") or "").strip():
+        raise HTTPException(status_code=400, detail="all 或 room_id 必填其一")
+    return get_recorder().delete_records(room_id=str(p.get("room_id") or ""),
+                                         all=bool(p.get("all")))
+
+
 @app.get("/api/pk/boxes")
 def pk_boxes(web_rid: str = "") -> dict:
     """红包/福袋事件: 个数/倒计时/类型 (e155 JSONL)。"""
@@ -1305,9 +1406,50 @@ def fansclub_recapture_status() -> dict:
     return {**_recapture_state}
 
 
+@app.post("/api/fansclub/recapture-clear")
+def fansclub_recapture_clear() -> dict:
+    """清除重抓日志 (2026-12-14): log 存后端内存, 前端轮询永远拉回来 →
+    删不掉/刷新还在。运行中禁清 (会吞掉正在进行的进度)。"""
+    with _recapture_lock:
+        if _recapture_state["running"]:
+            return {"ok": False, "reason": "重抓进行中, 不能清"}
+        _recapture_state["log"] = []
+    return {"ok": True}
+
+
+@app.post("/api/fansclub/recapture-stop")
+def fansclub_recapture_stop() -> dict:
+    """终止重抓 (2026-12-14, 用户要求暂停按钮): 杀当前 e120 子进程 +
+    置停止标志 → 队列剩余账户跳过。线程会在当前账户收尾后自然退出。"""
+    with _recapture_lock:
+        if not _recapture_state["running"]:
+            return {"ok": False, "reason": "没有进行中的重抓"}
+        _recapture_stop.set()
+    p = _recapture_proc[0]
+    if p and p.poll() is None:
+        try:
+            p.kill()  # e120 被 kill 不走 finally 恢复 → 下面手动兜底收尾
+        except Exception:
+            pass
+    # 兜底设备收尾 (e120 finally 不会执行): 关保活+息屏+回主空间
+    def _cleanup() -> None:
+        try:
+            _sp.run("adb -s 192.168.43.35:5555 shell svc power stayon false",
+                    shell=True, capture_output=True, timeout=15)
+            _sp.run("adb -s 192.168.43.35:5555 shell input keyevent KEYCODE_SLEEP",
+                    shell=True, capture_output=True, timeout=15)
+            _sp.run("adb -s 192.168.43.35:5555 shell am switch-user 0",
+                    shell=True, capture_output=True, timeout=15)
+        except Exception:
+            pass
+    _threading.Thread(target=_cleanup, daemon=True).start()
+    return {"ok": True}
+
+
 @app.post("/api/fansclub/recapture")
 def fansclub_recapture(body: dict) -> dict:
-    """触发一键重抓 (异步): 无 label=全账户顺序抓, 有 label=单账户。
+    """触发一键重抓 (异步): 无 label=只抓超龄账户 (age_days ≥ 阈值, 默认10天;
+    2026-12-15 用户定论: 多账户全量抓改为按龄筛选), 有 label=单账户手动强抓。
 
     前置条件 (前端弹窗负责告知用户): 真机在线、屏幕解锁、抖音未被人手动操作中。
     全链约 1.5 分钟/账户。抓到并校验通过后自动部署到 data/fansclub_tokens/。
@@ -1315,17 +1457,39 @@ def fansclub_recapture(body: dict) -> dict:
     label = str(body.get("label", "")).strip() or None
     if label and label not in _FC_RECAPTURE_USER_IDS:
         raise HTTPException(400, f"未知账户 {label}")
+    try:
+        min_age = float(body.get("min_age_days", 10))
+    except (TypeError, ValueError):
+        min_age = 10.0
+    if label is None:
+        # 按龄筛选: 只把超龄账户进队列 (age_days 未知=无抓取记录, 视为需要抓)
+        try:
+            health = _fc.token_health().get("accounts") or []
+        except Exception:
+            health = []
+        age_by_label = {a.get("label"): a.get("age_days") for a in health}
+        stale = [lb for lb in _FC_RECAPTURE_USER_IDS
+                 if (d := age_by_label.get(lb)) is None or d >= min_age]
+        if not stale:
+            return {"ok": False,
+                    "reason": f"所有账户 token 均 <{min_age:g} 天, 无需重抓"}
+        label = None  # 保持全量语义, 但队列缩为 stale
+    stale_labels = stale  # 全量路径的抓取队列 (单账户路径未定义, _run 里按 label 判断)
     with _recapture_lock:
         if _recapture_state["running"]:
             return {"ok": False, "reason": f"重抓进行中 ({_recapture_state['current'] or '准备中'})"}
         _recapture_state["running"] = True
         _recapture_state["current"] = label or "全部账户"
         _recapture_state["log"] = []
+        _recapture_stop.clear()
 
     def _run() -> None:
-        labels = [label] if label else list(_FC_RECAPTURE_USER_IDS)
+        labels = stale_labels if label is None else [label]
         import json as _json
         for lb in labels:
+            if _recapture_stop.is_set():  # 2026-12-14: 队列级终止 — 剩余账户不再启动
+                _recapture_state["log"].append({"label": lb, "ok": False, "detail": "已终止, 跳过"})
+                continue
             try:
                 # 逐行流式: e120 的 log() 里程碑 (重抓开始/adb/切用户/拉起抖音/
                 # attach/校验/完成) 实时进 state log, 前端轮询即可见 (用户要求
@@ -1333,6 +1497,7 @@ def fansclub_recapture(body: dict) -> dict:
                 _recapture_state["log"].append({"label": lb, "ok": None, "detail": "排队中…"})
                 p = _sp.Popen(["python", "-X", "utf8", _RECAPTURE_SCRIPT, lb],
                               stdout=_sp.PIPE, stderr=_sp.STDOUT)
+                _recapture_proc[0] = p
                 ok = False
                 detail = ""
                 try:
@@ -1354,9 +1519,12 @@ def fansclub_recapture(body: dict) -> dict:
                     p.kill()
                     p.wait()
                     _recapture_state["log"].append({"label": lb, "ok": False, "detail": "exit=timeout(420s)"})
-                ok = p.returncode == 0
+                ok = p.returncode == 0 and not _recapture_stop.is_set()
                 detail = ""
-                if ok:
+                if _recapture_stop.is_set():
+                    ok = False
+                    detail = "已终止"
+                elif ok:
                     # 抓取成功 → 自动部署 (读 lab 侧落盘的 token)
                     src = _os.path.join(_RECAPTURE_TOKEN_DIR, f"{lb}.json")
                     tok = _json.load(open(src, encoding="utf-8")).get("x_tt_token", "")
@@ -1368,11 +1536,13 @@ def fansclub_recapture(body: dict) -> dict:
                 _recapture_state["log"].append({"label": lb, "ok": ok, "detail": detail})
             except Exception as e:
                 _recapture_state["log"].append({"label": lb, "ok": False, "detail": str(e)[:120]})
+        _recapture_proc[0] = None
         _recapture_state["running"] = False
         _recapture_state["current"] = ""
 
+    queue_desc = label if label else "+".join(stale_labels)
     _threading.Thread(target=_run, daemon=True).start()
-    return {"ok": True, "reason": f"重抓已启动 ({'单账户 ' + label if label else '全部账户顺序抓'}, 约 1.5 分钟/账户)"}
+    return {"ok": True, "reason": f"重抓已启动 ({queue_desc}, 约 1.5 分钟/账户)"}
 
 
 @app.get("/api/fansclub/token-health")
