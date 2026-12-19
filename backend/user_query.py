@@ -345,6 +345,40 @@ def pay_grade_of(uid: str) -> dict | None:
     }
 
 
+_TOKEN_OK: dict[str, bool] = {}  # token -> alive (liveness probe cache)
+
+
+def _pick_live_token() -> str:
+    """First token that actually answers a fandom call (2026-12-19: dead dy1
+    with sc=8 broke every query because _pick_token blindly took the first
+    file). Liveness = calendar sc==0 (cheap, one request). Result cached for
+    the process lifetime; dead entries are retried only when no cached-alive
+    token exists."""
+    tokens_dir = DATA_DIR / "fansclub_tokens"
+    cands: list[str] = []
+    for p in sorted(tokens_dir.glob("*.json")):
+        try:
+            t = json.loads(p.read_text(encoding="utf-8")).get("x_tt_token")
+            if t:
+                cands.append(str(t))
+        except Exception:
+            continue
+    alive = [t for t in cands if _TOKEN_OK.get(t)]
+    rest = [t for t in cands if not _TOKEN_OK.get(t)]
+    for t in alive + rest:
+        try:
+            q = urlencode({**DEV, "business_id": "63871524957",
+                           "business_type": 4})
+            d = _token_get(f"{BASE_FANDOM}/ent/fandom/user/calendar/?{q}", t)
+            if d.get("status_code") == 0:
+                _TOKEN_OK[t] = True
+                return t
+            _TOKEN_OK[t] = False
+        except Exception:
+            _TOKEN_OK[t] = False
+    raise RuntimeError("all fansclub tokens dead, recapture required")
+
+
 def fandoms_of(uid: str, token: str) -> list[dict]:
     """任意用户的全部粉丝团 (fandom 域; X-Tt-Token 即可)."""
     out, offset = [], 0
@@ -437,7 +471,7 @@ def query_user(raw_text: str) -> dict:
         return {"ok": False, "input": raw_text, "reason": parsed["reason"],
                 "user": None, "clubs": [], "errors": []}
 
-    token = _pick_token()
+    token = _pick_live_token()
     errors: list[str] = []
     token_uid = _token_uid(token) or ""
 
