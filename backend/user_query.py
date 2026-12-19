@@ -659,60 +659,106 @@ def query_user(raw_text: str) -> dict:
             "errors": errors, "queried_at": int(time.time())}
 
 
-def query_lib_membership(uid: str, token: str) -> list[dict]:
-    """检测目标账户是否加入了查询库主播的粉丝团 (2026-12-19 用户定论).
+def _lib_uid_cache_path():
+    return Path(__file__).resolve().parent.parent / "data" / "lib_anchor_uids.json"
 
-    探测集 = data/anchor_fandom_map.json (anchor_uid → fandom_id, 逐轮积累:
-    token 团列表 + 监控主播开播时房间数据补充)。personal/meta 逐团探测,
-    joined_days>0 / light_medal_cnt>0 / badge 下发 = 已加入。
-    返回 [{label, anchor_uid, fandom_id, joined, level, joined_days}].
+
+def _load_json_file(p: Path, default):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _resolve_anchor_uid(label: str, sec_uid: str, cache: dict) -> str | None:
+    """Query-lib anchor label -> numeric uid. Persisted cache in
+    data/lib_anchor_uids.json; on miss, resolve once via oracle
+    (sec_uid -> uid, signed webcast call) and persist."""
+    key = sec_uid or label
+    hit = cache.get(key)
+    if hit:
+        return hit
+    uid = None
+    try:
+        from .oracle_reads import resolve_uid_oracle
+        if sec_uid:
+            uid = resolve_uid_oracle(sec_uid)
+    except Exception:
+        uid = None
+    if uid:
+        cache[key] = uid
+        try:
+            _lib_uid_cache_path().write_text(
+                json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+    return uid
+
+
+def _fandom_id_of_anchor(anchor_uid: str, token: str) -> str | None:
+    """2026-12-19 breakthrough: ent/fandom/user/calendar/?business_id=<anchor_uid>
+    returns the anchor's fandom_id at top level for ANY anchor, regardless of
+    whether the token account joined that club (has_join_circle=false still
+    returns it). This closes the long-standing "get club id by anchor" gap
+    (fandoms/?uid= is uid-blind, homepage has no id, room/enter needs signing)."""
+    try:
+        q = urlencode({**DEV, "business_id": anchor_uid, "business_type": 4})
+        d = _token_get(f"{BASE_FANDOM}/ent/fandom/user/calendar/?{q}", token)
+        if d.get("status_code") == 0:
+            fid = d.get("fandom_id")
+            return str(fid) if fid else None
+    except Exception:
+        pass
+    return None
+
+
+def query_lib_membership(uid: str, token: str) -> list[dict]:
+    """Membership checklist against the user query library (2026-12-19 spec).
+
+    Club-id acquisition = calendar oracle (verified 2026-12-19: business_id=
+    anchor_uid returns fandom_id for any anchor; no longer depends on the
+    token's own club list). anchor_uid comes from the persisted cache
+    data/lib_anchor_uids.json; on miss, resolved once via oracle
+    sec_uid->uid. Each club is then probed via personal/meta:
+    joined = joined_days>0 or light_medal_cnt>0 or badge present.
+    Returns [{label, anchor_uid, fandom_id, joined, level, joined_days}].
     """
-    from pathlib import Path as _P
-    import json as _json
-    map_p = _P(__file__).resolve().parent.parent / "data" / "anchor_fandom_map.json"
-    try:
-        mapping = _json.loads(map_p.read_text(encoding="utf-8"))
-    except Exception:
-        mapping = {}
-    lib_p = _P(__file__).resolve().parent.parent / "data" / "user_query_lib.json"
-    try:
-        lib = _json.loads(lib_p.read_text(encoding="utf-8"))
-    except Exception:
-        lib = []
-    # 查询库 label → anchor_uid 近似配对 (title/label 互含)
+    lib_p = Path(__file__).resolve().parent.parent / "data" / "user_query_lib.json"
+    lib = _load_json_file(lib_p, [])
+    uid_cache = _load_json_file(_lib_uid_cache_path(), {})
+
     out = []
     probed = 0
     for e in lib:
         label = e.get("label") or e.get("nickname") or ""
         sec = e.get("sec_uid") or ""
-        # 在映射里找该主播 (title 与 label 互含; 或该主播本人=目标时跳过)
-        hit = None
-        for auid, v in mapping.items():
-            t = v.get("title") or ""
-            if (label and t) and (label[:4] in t or t[:4] in label):
-                hit = (auid, v)
-                break
-        entry = {"label": label, "sec_uid": sec, "anchor_uid": (hit or ("",))[0],
-                 "fandom_id": (hit[1] or {}).get("fandom_id") if hit else None,
-                 "joined": None, "level": None, "joined_days": None}
-        if hit and hit[1].get("fandom_id"):
-            try:
-                probed += 1
-                q = urlencode({**DEV, "fandom_id": hit[1]["fandom_id"],
-                               "target_user_id": uid})
-                m = _token_get(f"{BASE_FANDOM}/ent/fandom/personal/meta/?{q}", token)
-                if m.get("status_code") == 0:
-                    meta = m.get("personal_fandom_meta") or {}
-                    badge = m.get("live_fans_club_badge")
-                    jd = meta.get("joined_days")
-                    lm = meta.get("light_medal_cnt")
-                    entry["level"] = (badge or {}).get("level")
-                    entry["joined_days"] = jd
-                    entry["joined"] = bool((jd or 0) > 0 or (lm or 0) > 0
-                                           or (badge or {}).get("fans_badge_status"))
-            except Exception:
-                pass
+        entry = {"label": label, "sec_uid": sec, "anchor_uid": None,
+                 "fandom_id": None, "joined": None, "level": None,
+                 "joined_days": None}
+        auid = _resolve_anchor_uid(label, sec, uid_cache)
+        if auid:
+            entry["anchor_uid"] = auid
+            fid = _fandom_id_of_anchor(auid, token)
+            if fid:
+                entry["fandom_id"] = fid
+                try:
+                    probed += 1
+                    q = urlencode({**DEV, "fandom_id": fid,
+                                   "target_user_id": uid})
+                    m = _token_get(f"{BASE_FANDOM}/ent/fandom/personal/meta/?{q}",
+                                   token)
+                    if m.get("status_code") == 0:
+                        meta = m.get("personal_fandom_meta") or {}
+                        badge = m.get("live_fans_club_badge")
+                        jd = meta.get("joined_days")
+                        lm = meta.get("light_medal_cnt")
+                        entry["level"] = (badge or {}).get("level")
+                        entry["joined_days"] = jd
+                        entry["joined"] = bool((jd or 0) > 0 or (lm or 0) > 0
+                                               or (badge or {}).get("fans_badge_status"))
+                except Exception:
+                    pass
         out.append(entry)
-        if probed >= 30:
+        if probed >= 40:
             break
     return out

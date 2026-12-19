@@ -1108,7 +1108,9 @@ function UserQueryPanel() {
                   ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : ''}${e.joined_days > 0 ? ` · ${e.joined_days} 天` : ''}`
                   : e.joined === false
                     ? '未加入'
-                    : '暂无数据（该主播的团未收录，开播后自动积累）'}
+                    : e.anchor_uid && !e.fandom_id
+                      ? '未开放粉丝团圈子（该主播无团可查）'
+                      : '暂无数据（主播 uid 解析失败，重试可恢复）'}
               </span>
             </div>
           ))}
