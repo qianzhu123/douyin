@@ -214,12 +214,16 @@ class LiveMonitor:
                 r = r or {}
                 sec = str(r.get("sec_uid") or "").strip()
                 rid = str(r.get("room_id") or "").strip()
+                # redpacket 开关 (2026-12-11): 目标级, 默认开 — 有些房间只想看人数
+                rp = bool(r.get("redpacket", True))
                 if sec:
                     clean.append({"sec_uid": sec, "room_id": "",
-                                  "label": str(r.get("label") or sec[:16])})
+                                  "label": str(r.get("label") or sec[:16]),
+                                  "redpacket": rp})
                 elif rid:
                     clean.append({"sec_uid": "", "room_id": rid,
-                                  "label": str(r.get("label") or rid)})
+                                  "label": str(r.get("label") or rid),
+                                  "redpacket": rp})
             if not clean:
                 return {"started": False, "reason": "no valid rooms"}
             interval = max(MIN_ROOM_INTERVAL_S, int(interval or DEFAULT_INTERVAL_S))
@@ -239,6 +243,7 @@ class LiveMonitor:
                                     "history": deque(maxlen=HISTORY_MAX),
                                     "last_tick": 0.0, "was_live": False,
                                     "title": "", "viewers": None,
+                                    "redpacket": r["redpacket"],
                                     "last_stale_event": 0.0}
             self._events.clear()
             self._thread = threading.Thread(target=self._loop, daemon=True,
@@ -275,9 +280,11 @@ class LiveMonitor:
             self._events.clear()
             return {"ok": True}
 
-    def add_target(self, sec_uid: str, label: str = "") -> dict:
+    def add_target(self, sec_uid: str, label: str = "",
+                   redpacket: bool = True) -> dict:
         """主播库动态加入 (2026-11-07): 监控运行中也可直接加目标, 立即生效。
-        未在跑则自动启动单目标轮询 (用户语义: 加入即监控)。"""
+        未在跑则自动启动单目标轮询 (用户语义: 加入即监控)。
+        redpacket=False: 该目标不挂红包/福袋 ws 监听 (2026-12-11)。"""
         sec = str(sec_uid or "").strip()
         if not sec:
             return {"added": False, "reason": "sec_uid required"}
@@ -286,6 +293,7 @@ class LiveMonitor:
                 key = sec
                 if key in self._rooms:
                     self._rooms[key]["label"] = label or self._rooms[key]["label"]
+                    self._rooms[key]["redpacket"] = bool(redpacket)
                     return {"added": False, "reason": "already monitored"}
                 self._rooms[key] = {
                     "label": label or sec[:16], "sec_uid": sec, "room_id": "",
@@ -293,16 +301,18 @@ class LiveMonitor:
                     "history": deque(maxlen=HISTORY_MAX),
                     "last_tick": 0.0, "was_live": False,
                     "title": "", "viewers": None,
+                    "redpacket": bool(redpacket),
                     "last_stale_event": 0.0,
                 }
                 self._state["rooms"] = [
-                    {"sec_uid": st["sec_uid"], "room_id": st["room_id"], "label": st["label"]}
+                    {"sec_uid": st["sec_uid"], "room_id": st["room_id"],
+                     "label": st["label"], "redpacket": st["redpacket"]}
                     for st in self._rooms.values()
                 ]
                 self._add_event("info", f"{label or sec[:16]} 加入监控")
                 return {"added": True, "running": True}
         # 未在跑: 以该目标启动 (走 start 的全套初始化)
-        r = self.start([{"sec_uid": sec, "label": label}])
+        r = self.start([{"sec_uid": sec, "label": label, "redpacket": redpacket}])
         return {"added": bool(r.get("started")), "reason": r.get("reason", ""),
                 "running": bool(r.get("started"))}
 
@@ -315,7 +325,8 @@ class LiveMonitor:
             if not removed:
                 return {"removed": False, "reason": "not monitored"}
             self._state["rooms"] = [
-                {"sec_uid": st["sec_uid"], "room_id": st["room_id"], "label": st["label"]}
+                {"sec_uid": st["sec_uid"], "room_id": st["room_id"],
+                 "label": st["label"], "redpacket": st["redpacket"]}
                 for st in self._rooms.values()
             ]
             if not self._rooms and self._state["running"]:
@@ -324,6 +335,11 @@ class LiveMonitor:
                 self._add_event("info", "全部目标已移出, 监控自动停止")
             else:
                 self._add_event("info", f"{removed['label']} 移出监控")
+        # 同步摘掉该房间的红包/福袋 ws 监听 (2026-12-11 修复: 旧版只摘轮询,
+        # ws 继续听 → 移出后红包/福袋通报照发, 用户 23:47 移出后 23:48 仍收到)
+        self._unmount_rp(removed.get("room_id") or "")
+        if removed.get("resolved_rid") and removed["resolved_rid"] != removed.get("room_id"):
+            self._unmount_rp(removed["resolved_rid"])
         # 同步 users.json monitor 位 (2026-11-08): 面板移出/下播自动关闭都走这里,
         # 库状态必须跟监控真实状态一致, 否则库显示"监控中"但实际已摘 (用户报的 bug)
         _set_user_monitor(sec, False)
@@ -340,6 +356,8 @@ class LiveMonitor:
                     # 直播间地址 (2026-11-15): CDP 解析时顺带记录的 web_rid
                     "web_rid": cached_web_rid(st["sec_uid"]) if st["sec_uid"] else "",
                     "label": st["label"],
+                    "redpacket": st.get("redpacket", True),
+                    "resolve_fails": st.get("resolve_fails", 0),
                     "last": st["last"],
                     "viewers": st["viewers"],
                     "title": st["title"],
@@ -417,11 +435,16 @@ class LiveMonitor:
         if not removed:
             return
         self._state["rooms"] = [
-            {"sec_uid": st["sec_uid"], "room_id": st["room_id"], "label": st["label"]}
+            {"sec_uid": st["sec_uid"], "room_id": st["room_id"],
+             "label": st["label"], "redpacket": st["redpacket"]}
             for st in self._rooms.values()
         ]
         if note:
             self._add_event("info", note, sec)
+        # 同步摘掉该房间的红包/福袋 ws 监听 (2026-12-11: 与 remove_target 对齐)
+        self._unmount_rp(removed.get("room_id") or "")
+        if removed.get("resolved_rid") and removed["resolved_rid"] != removed.get("room_id"):
+            self._unmount_rp(removed["resolved_rid"])
         if not self._rooms and self._state["running"]:
             self._state["running"] = False
             self._state["ended_at"] = time.time()
@@ -510,14 +533,33 @@ class LiveMonitor:
         if rid is None:
             # CDP 不可用/页超时: 与"未开播"严格区分 — 跳过本轮, 绝不误判下播
             # (否则 Chrome 一挂就把整库监控目标误清, 2026-11-17 用户实测踩中)
+            # 连续失败计数 (2026-12-11): 面板至少能看到"解析中失败", 不再表现成
+            # 无声的"未开播" — 每 10 分钟一条限频事件
+            st["resolve_fails"] = st.get("resolve_fails", 0) + 1
+            if st["resolve_fails"] == 1 or now - st.get("last_fail_event", 0.0) > STALE_EVENT_GAP_S:
+                st["last_fail_event"] = now
+                self._add_event("error",
+                                f"{st['label']} 房间解析失败 x{st['resolve_fails']} (CDP), 暂无法确认开播状态",
+                                st["sec_uid"][:12])
             return False
+        st["resolve_fails"] = 0
         if not rid:
-            # 确认主页无直播入口 = 真未开播: 下播后该监控目标直接关闭 (2026-11-07 用户定论)
+            # 主页无直播入口。2026-12-12 修复误报下播: 单次找不到入口不可靠
+            # (页面加载抖动/风控页都会漏), 陈伯/迪士尼在播时被误判下播移除。
+            # 改为连续 2 次 (间隔 10 分钟 TTL, 即 20 分钟窗口) 才判真下播;
+            # 第一次只记提示事件, 目标保留。
             if st["was_live"]:
+                st["no_entry_count"] = st.get("no_entry_count", 0) + 1
+                if st["no_entry_count"] < 2:
+                    self._add_event("info",
+                                    f"{st['label']} 主页未见直播入口 (第{st['no_entry_count']}次, 下次确认)",
+                                    st["sec_uid"][:12])
+                    return False
                 self._add_event("offline", f"{st['label']} 已下播 (监控自动结束)", st["sec_uid"][:12])
                 st["was_live"] = False
                 self._remove_locked(st["sec_uid"], f"{st['label']} 下播自动关闭")
             return False
+        st["no_entry_count"] = 0
         if rid != st["resolved_rid"] and st["resolved_rid"]:
             # 换了场次 (重新开播), 换房不重复报开播 (was_live 仍 True 时)
             pass
@@ -588,7 +630,9 @@ class LiveMonitor:
         开播 → 给该房间挂 e155 ws 红包/福袋监听; 下播 → 摘。"""
         if live and not st["was_live"]:
             self._add_event("live", f"{st['label']} 开播: {title}", rid)
-            self._mount_rp(rid, st["label"])
+            # e155 ws 一律挂 (2026-12-12): PK 场次记录依赖它, 任意主播通用;
+            # redpacket 开关只控通知 (notify_redpacket), 不再控挂载
+            self._mount_rp(rid, st["label"], st.get("redpacket", True))
         elif not live and st["was_live"]:
             self._add_event("offline", f"{st['label']} 已下播 (监控自动结束)", rid)
             self._unmount_rp(rid)
@@ -598,11 +642,11 @@ class LiveMonitor:
             self._add_event("info", f"{st['label']} 改标题: {title[:30]}", rid)
         st["title"] = title
 
-    def _mount_rp(self, rid: str, label: str) -> None:
-        """开播房间挂红包/福袋 ws 监听 (失败不影响监控主循环)。"""
+    def _mount_rp(self, rid: str, label: str, notify_redpacket: bool = True) -> None:
+        """开播房间挂 e155 ws (PK 记录+红包监听; 失败不影响监控主循环)。"""
         try:
             from .redpacket_monitor import get_monitor
-            get_monitor().mount(rid, label)
+            get_monitor().mount(rid, label, notify_redpacket=notify_redpacket)
         except Exception:
             pass
 

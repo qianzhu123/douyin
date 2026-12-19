@@ -29,8 +29,8 @@ foreach ($logFile in @($BackendLog, $BackendErr)) {
     }
 }
 Start-Process `
-    -FilePath "python" `
-    -ArgumentList @("-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "8000") `
+    -FilePath "D:\tools\Dev\Runtime\uvenvs\tools\Scripts\python.exe" `
+    -ArgumentList @("-X", "utf8", "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "8000") `
     -WorkingDirectory $ProjectRoot `
     -RedirectStandardOutput $BackendLog `
     -RedirectStandardError $BackendErr `

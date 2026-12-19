@@ -29,7 +29,10 @@ WS_CATCHER = r"D:\code\android\androidre\douyin\tools\e155_pk_ws.py"
 LAB_ROOT = r"D:\code\android\androidre\douyin"
 PY_TOOLS = r"D:\tools\Dev\Runtime\uvenvs\tools\Scripts\python.exe"
 
-BOX_METHODS = ("RedPacket", "LuckyBox")          # JSONL method 字段命中即报
+# JSONL method 精确命中即报 (2026-12-11 修复: 旧版子串匹配 "LuckyBox" 把
+# WebcastLuckyBoxTempStatusMessage (box_id=0 纯状态推送, 无 id 无法去重)
+# 也当新福袋, 每条 ts 不同 → 去重键退化为 ts → 每 30s 重报刷屏)
+BOX_METHODS = ("WebcastCreateRedPacketMessage", "WebcastLuckyBoxMessage")
 # 同一 (room, group/box) 只报一次; ws 重连重推不再弹
 _SEEN_MAX = 500
 
@@ -68,16 +71,28 @@ class RedPacketMonitor:
         self._tail_thread.start()
 
     # ---- 对外 API (LiveMonitor 调) ----
-    def mount(self, room_id: str, label: str = "") -> None:
+    def mount(self, room_id: str, label: str = "",
+              notify_redpacket: bool = True) -> None:
         rid = str(room_id or "").strip()
         if not rid:
             return
         with self._lock:
             st = self._mounted.get(rid)
             if st and st["proc"] and st["proc"].poll() is None:
-                return  # 已挂
-        threading.Thread(target=self._mount_async, args=(rid, label or rid),
+                # 已挂: 只更新通知开关 (2026-12-12 toggle 不重启 ws)
+                st["notify_redpacket"] = bool(notify_redpacket)
+                return
+        threading.Thread(target=self._mount_async,
+                         args=(rid, label or rid, bool(notify_redpacket)),
                          daemon=True, name=f"rp-mount-{rid}").start()
+
+    def set_notify(self, room_id: str, notify_redpacket: bool) -> None:
+        """运行中翻通知开关 (ws 保留: PK 记录不中断)。"""
+        rid = str(room_id or "").strip()
+        with self._lock:
+            st = self._mounted.get(rid)
+            if st:
+                st["notify_redpacket"] = bool(notify_redpacket)
 
     def unmount(self, room_id: str) -> None:
         rid = str(room_id or "").strip()
@@ -104,16 +119,25 @@ class RedPacketMonitor:
                 rooms.append({"room_id": rid, "label": st["label"],
                               "listening": alive,
                               "mounted_at": st["mounted_at"],
+                              "notify_redpacket": st.get("notify_redpacket", True),
                               "fail_count": st["fail_count"]})
             return {"listening_rooms": rooms, "count": len(rooms)}
 
     # ---- 内部 ----
-    def _mount_async(self, rid: str, label: str) -> None:
+    def _mount_async(self, rid: str, label: str,
+                     notify_redpacket: bool = True) -> None:
         """拉起 e155 ws 子进程 (失败指数退避, 最多 5 连败放弃等下一轮开播)。"""
+        # room→anchor 持久映射 (2026-12-12): PK 记录要显示主播名, 落盘防重启丢
+        try:
+            from .pk_recorder import remember_room
+            remember_room(rid, label)
+        except Exception:
+            pass
         with self._lock:
             st = self._mounted.setdefault(rid, {
                 "label": label, "proc": None, "mounted_at": 0.0,
-                "fail_count": 0, "next_retry": 0.0})
+                "fail_count": 0, "next_retry": 0.0,
+                "notify_redpacket": bool(notify_redpacket)})
             if st["proc"] and st["proc"].poll() is None:
                 return
             if time.time() < st["next_retry"]:
@@ -189,13 +213,17 @@ class RedPacketMonitor:
             except json.JSONDecodeError:
                 continue
             method = str(row.get("method") or "")
-            if not any(k in method for k in BOX_METHODS):
+            if method not in BOX_METHODS:
                 continue
             rid = str(row.get("room_id") or "")
             with self._lock:
                 st = self._mounted.get(rid)
             if not st:
                 continue  # 只报本监控器挂了的房间 (lab 手动巡场的不弹)
+            # 红包通知关 (2026-12-12): 不 toast 不进事件流; PK 记录由
+            # pk_recorder 独立 tail JSONL, 不受此开关影响
+            if not st.get("notify_redpacket", True):
+                continue
             self._notify(rid, st["label"], method, row)
 
     def _notify(self, rid: str, label: str, method: str, row: dict) -> None:
@@ -218,7 +246,7 @@ class RedPacketMonitor:
             desc = row.get("content_amount_desc") or row.get("title") or ""
         if not all(self._seen_add(k) for k in keys):
             return
-        kind = "宠粉红包" if "RedPacket" in method else "福袋"
+        kind = "宠粉红包" if method == "WebcastCreateRedPacketMessage" else "福袋"
         msg = f"{label} 直播间发了{kind}{(' · ' + desc) if desc else ''}"
         now = time.time()
         with self._lock:
