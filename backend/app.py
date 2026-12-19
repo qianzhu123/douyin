@@ -38,6 +38,17 @@ async def on_shutdown() -> None:
     await monitor_service.shutdown()
 
 
+@app.on_event("startup")
+def _start_harvest_keepalive():
+    """search harvest 自动保活 (2026-12-19): harvest 龄 >300s 时后台线程
+    自动真机刷新 (授权旗标 device_debug.flag 存在时才动作)。"""
+    try:
+        from .harvest_auto import start_daemon
+        start_daemon()
+    except Exception:
+        pass
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
