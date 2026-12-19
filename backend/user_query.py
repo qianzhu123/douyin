@@ -646,5 +646,73 @@ def query_user(raw_text: str) -> dict:
     except Exception as exc:
         errors.append(f"粉丝团: {str(exc)[:120]}")
 
+    # 2.5 查询库粉丝团覆盖 (2026-12-19 用户定论): 检测目标是否加入查询库
+    # 各主播的粉丝团 — joined=true/false 完整打勾列表
+    qlm = []
+    try:
+        qlm = query_lib_membership(uid, token)
+    except Exception as exc:
+        errors.append(f"查询库粉丝团探测: {str(exc)[:80]}")
+
     return {"ok": True, "input": raw_text, "user": user, "clubs": clubs,
+            "query_lib_membership": qlm,
             "errors": errors, "queried_at": int(time.time())}
+
+
+def query_lib_membership(uid: str, token: str) -> list[dict]:
+    """检测目标账户是否加入了查询库主播的粉丝团 (2026-12-19 用户定论).
+
+    探测集 = data/anchor_fandom_map.json (anchor_uid → fandom_id, 逐轮积累:
+    token 团列表 + 监控主播开播时房间数据补充)。personal/meta 逐团探测,
+    joined_days>0 / light_medal_cnt>0 / badge 下发 = 已加入。
+    返回 [{label, anchor_uid, fandom_id, joined, level, joined_days}].
+    """
+    from pathlib import Path as _P
+    import json as _json
+    map_p = _P(__file__).resolve().parent.parent / "data" / "anchor_fandom_map.json"
+    try:
+        mapping = _json.loads(map_p.read_text(encoding="utf-8"))
+    except Exception:
+        mapping = {}
+    lib_p = _P(__file__).resolve().parent.parent / "data" / "user_query_lib.json"
+    try:
+        lib = _json.loads(lib_p.read_text(encoding="utf-8"))
+    except Exception:
+        lib = []
+    # 查询库 label → anchor_uid 近似配对 (title/label 互含)
+    out = []
+    probed = 0
+    for e in lib:
+        label = e.get("label") or e.get("nickname") or ""
+        sec = e.get("sec_uid") or ""
+        # 在映射里找该主播 (title 与 label 互含; 或该主播本人=目标时跳过)
+        hit = None
+        for auid, v in mapping.items():
+            t = v.get("title") or ""
+            if (label and t) and (label[:4] in t or t[:4] in label):
+                hit = (auid, v)
+                break
+        entry = {"label": label, "sec_uid": sec, "anchor_uid": (hit or ("",))[0],
+                 "fandom_id": (hit[1] or {}).get("fandom_id") if hit else None,
+                 "joined": None, "level": None, "joined_days": None}
+        if hit and hit[1].get("fandom_id"):
+            try:
+                probed += 1
+                q = urlencode({**DEV, "fandom_id": hit[1]["fandom_id"],
+                               "target_user_id": uid})
+                m = _token_get(f"{BASE_FANDOM}/ent/fandom/personal/meta/?{q}", token)
+                if m.get("status_code") == 0:
+                    meta = m.get("personal_fandom_meta") or {}
+                    badge = m.get("live_fans_club_badge")
+                    jd = meta.get("joined_days")
+                    lm = meta.get("light_medal_cnt")
+                    entry["level"] = (badge or {}).get("level")
+                    entry["joined_days"] = jd
+                    entry["joined"] = bool((jd or 0) > 0 or (lm or 0) > 0
+                                           or (badge or {}).get("fans_badge_status"))
+            except Exception:
+                pass
+        out.append(entry)
+        if probed >= 30:
+            break
+    return out

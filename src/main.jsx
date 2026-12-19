@@ -215,6 +215,24 @@ function FansClubPanel({ apiRef }) {
       else showToast('err', d.reason || d.detail || '未能启动');
     } catch (e) { showToast('err', e.message); }
   }
+  // 清除重抓日志 (2026-12-14): 后端内存 log 不清则前端永远显示旧日志
+  async function clearRecaptureLog() {
+    try {
+      const r = await fetch(`${API_BASE}/api/fansclub/recapture-clear`, { method: 'POST' });
+      const d = await r.json();
+      if (d.ok) loadRecaptureStatus();
+      else showToast('err', d.reason || '清除失败');
+    } catch (e) { showToast('err', e.message); }
+  }
+  // 终止重抓 (2026-12-14): 杀当前子进程+队列不再继续 (后端 /recapture-stop)
+  async function stopRecapture() {
+    try {
+      const r = await fetch(`${API_BASE}/api/fansclub/recapture-stop`, { method: 'POST' });
+      const d = await r.json();
+      showToast(d.ok ? 'ok' : 'err', d.ok ? '已终止, 正在收尾' : (d.reason || '终止失败'));
+      setTimeout(loadRecaptureStatus, 2000);
+    } catch (e) { showToast('err', e.message); }
+  }
   // 向顶栏暴露动作与状态 (用户指定 2026-11-04: 滚到粉丝团区域时顶栏按钮组切换为粉丝团操作)
   React.useEffect(() => {
     if (!apiRef) return undefined;
@@ -707,14 +725,24 @@ function FansClubPanel({ apiRef }) {
           {recapture?.running && <span className="tab-check-dot checking" title="真机重抓进行中" />}
         </div>
       )}
-      {/* 重抓进度/结果一览: 运行中也实时显示里程碑 (抓取dy1/打开抖音/抓取成功), ok=null=进行中 */}
+      {/* 重抓进度/结果一览: 运行中也实时显示里程碑 (抓取dy1/打开抖音/抓取成功), ok=null=进行中
+          2026-12-14 补: 清除按钮 + 运行中终止按钮 */}
       {recapture?.log?.length > 0 && (
         <div className="notice multi">
-          {recapture.log.map((r, i) =>
-            r.ok === null
-              ? `⏳ ${r.label}: ${r.detail}`
-              : `${r.ok ? '✓' : '✗'} ${r.label}: ${r.detail}`
-          ).join('\n')}
+          <pre style={{ whiteSpace: 'pre-wrap', margin: 0, display: 'inline' }}>
+            {recapture.log.map((r, i) =>
+              r.ok === null
+                ? `⏳ ${r.label}: ${r.detail}`
+                : `${r.ok ? '✓' : '✗'} ${r.label}: ${r.detail}`
+            ).join('\n')}
+          </pre>
+          <div className="fc-token-banner-actions" style={{ marginTop: 6 }}>
+            {recapture?.running ? (
+              <button className="secondary" onClick={stopRecapture}>终止重抓</button>
+            ) : (
+              <button className="secondary" onClick={clearRecaptureLog}>清除日志</button>
+            )}
+          </div>
         </div>
       )}
       {/* 重抓确认弹窗 (用户指定: 弹窗提示确保当前真机状态然后开始抓) */}
@@ -1069,6 +1097,23 @@ function UserQueryPanel() {
           ))}
         </div>
       )}
+      {result?.query_lib_membership?.length > 0 && (
+        <div className="uq-section">
+          <div className="uq-lib-head">查询库主播粉丝团检测</div>
+          {result.query_lib_membership.map((e) => (
+            <div key={e.sec_uid} className="uq-club-row">
+              <span className="uq-club-title">{e.label}</span>
+              <span className="uq-club-meta">
+                {e.joined === true
+                  ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : ''}${e.joined_days > 0 ? ` · ${e.joined_days} 天` : ''}`
+                  : e.joined === false
+                    ? '未加入'
+                    : '暂无数据（该主播的团未收录，开播后自动积累）'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {u && clubs.length === 0 && !busy && <div className="notice">该用户未加入任何粉丝团（或粉丝团数据不可见）</div>}
       {result?.errors?.length > 0 && (
         <div className="notice">部分数据缺失：{result.errors.join('；')}</div>
@@ -1218,6 +1263,18 @@ function LiveMonitorPanel({ embedded }) {
     } catch (e) { setErr(e.message); }
   };
 
+  // 行内切换红包/福袋监听 (2026-12-11: 有些房间只想看人数)
+  const toggleRoomRedpacket = async (room) => {
+    if (!room.sec_uid) return;
+    try {
+      await fetch(`${API_BASE}/api/live-monitor/toggle-redpacket`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sec_uid: room.sec_uid, redpacket: room.redpacket === false }),
+      });
+      await loadStatus();
+    } catch (e) { setErr(e.message); }
+  };
+
   // 行内移除 (2026-11-08 用户诉求: 不必开主播库就能摘单个目标)
   const removeRoom = async (room) => {
     if (!room.sec_uid) return;
@@ -1266,17 +1323,21 @@ function LiveMonitorPanel({ embedded }) {
           {rooms.map((r) => (
             <div key={r.key} className="lm-room">
               <span>{r.label}</span>
-              <span className={r.was_live ? 'lm-on' : 'lm-off'}>
+              <span className={r.was_live ? 'lm-on' : (r.resolve_fails > 0 ? 'lm-unknown' : 'lm-off')}>
                 {r.was_live
                   ? (r.web_rid
                     ? <a href={`https://live.douyin.com/${r.web_rid}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>直播中 ↗</a>
                     : '直播中')
-                  : '未开播'}
+                  : (r.resolve_fails > 0 ? `解析失败x${r.resolve_fails}` : '未开播')}
               </span>
               <span>{r.viewers != null ? r.viewers.toLocaleString() : '—'}</span>
               <span className="lm-title" title={r.title}>{r.title || '—'}</span>
               <span>{fmtT(r.last_tick)}</span>
               <span className="lm-room-ops">
+                <button className="secondary lm-remove-btn" onClick={() => toggleRoomRedpacket(r)}
+                  title={r.redpacket === false ? '红包/福袋监听已关, 点击开启' : '关闭该房间的红包/福袋监听'}>
+                  {r.redpacket === false ? '💰已关' : '💰开'}
+                </button>
                 <button className="secondary lm-remove-btn" onClick={() => removeRoom(r)}
                   disabled={removingUid === r.sec_uid} title="移出监控 (其余目标继续)">
                   {removingUid === r.sec_uid ? '移出中…' : '移出'}
@@ -1324,6 +1385,150 @@ function notifyLiveStart(room) {
     setTimeout(() => t.classList.add('show'), 30);
     setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 12000);
   } catch { /* DOM 不可用 */ }
+}
+
+// ---- PK 场次记录面板 (2026-12-12): e155 ws 任意主播 PK 战况, 结算自动落库 ----
+function PKRecordsPanel() {
+  const [data, setData] = React.useState(null);
+  const [expanded, setExpanded] = React.useState(-1); // 展开的记录下标 (-1 全收)
+  const [collapsedGroups, setCollapsedGroups] = React.useState(() => new Set()); // 收起的主播组
+
+  const load = React.useCallback(async () => {
+    try {
+      const r = await fetch(`${API_BASE}/api/pk/records`);
+      const d = await r.json();
+      if (d.ok) setData(d);
+    } catch { /* ignore */ }
+  }, []);
+
+  React.useEffect(() => {
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const records = (data && data.records) || [];
+  const live = (data && data.live) || {};
+  const fmtT = (ts) => (ts ? fmtDayTime(ts * 1000) : '—');
+  const liveEntries = Object.entries(live);
+
+  const deleteRecords = async (roomId) => {
+    try {
+      await fetch(`${API_BASE}/api/pk/records/delete`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(roomId ? { room_id: roomId } : { all: true }),
+      });
+      await load();
+    } catch { /* ignore */ }
+  };
+
+  // 按主播分组 (2026-12-12): 一组 = 一个 anchor (未知房间按 room_id 单独成组)
+  const groups = React.useMemo(() => {
+    const byAnchor = new Map(); // key -> {name, roomId, items:[{rec, i}]}
+    records.forEach((rec, i) => {
+      const key = rec.anchor || `room:${rec.room_id}`;
+      if (!byAnchor.has(key)) {
+        byAnchor.set(key, {
+          key,
+          name: rec.anchor || '',
+          roomId: rec.room_id,
+          items: [],
+        });
+      }
+      byAnchor.get(key).items.push({ rec, i });
+    });
+    return [...byAnchor.values()];
+  }, [records]);
+
+  const toggleGroup = (key) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  return (
+    <div className="live-monitor-box embedded pk-records-box">
+      <div className="lm-bar">
+        <strong className="lm-name">PK 战况记录</strong>
+        <span className="lm-sub">
+          共 {data ? data.total : 0} 场 · {groups.length} 位主播
+          {liveEntries.length > 0 && ` · ⚔️ 进行中 ${liveEntries.length} 房`}
+        </span>
+        <span className="lm-spacer" />
+        {records.length > 0 && (
+          <button className="secondary" onClick={() => deleteRecords('')} title="清空全部 PK 记录">清空</button>
+        )}
+      </div>
+
+      {liveEntries.map(([rid, snap]) => (
+        <div key={rid} className="pk-live-row">
+          <span className="pk-live-tag">⚔️ PK中</span>
+          <span className="lm-title">{snap.anchor || snap.top_show_text || ''}</span>
+          <span>{(snap.armies || []).map((a) => `${a.nickname || a.user_id} ${formatNumber(a.score)}`).join(' vs ')}</span>
+        </div>
+      ))}
+
+      {records.length === 0 && !liveEntries.length ? (
+        <div className="empty">暂无记录 — 监控中的直播间开 PK 后自动出现在这里</div>
+      ) : (
+        <div className="pk-groups">
+          {groups.map((g) => {
+            const collapsed = collapsedGroups.has(g.key);
+            return (
+              <div key={g.key} className="pk-group">
+                <div className="pk-group-head" onClick={() => toggleGroup(g.key)}>
+                  <span className="pk-group-name">{g.name || '未知主播'}</span>
+                  <span className="pk-group-count">{g.items.length} 场</span>
+                  <span className="lm-spacer" />
+                  <button className="secondary pk-group-del"
+                    onClick={(e) => { e.stopPropagation(); deleteRecords(g.roomId); }}
+                    title="删除该主播的全部 PK 记录">删除</button>
+                  <span className="pk-toggle">{collapsed ? '展开' : '收起'}</span>
+                </div>
+                {!collapsed && (
+                  <div className="lm-events">
+                    {g.items.slice().reverse().map(({ rec, i }) => {
+                      const scores = rec.scores || [];
+                      const winner = scores.find((s) => s.battle_rank === 1);
+                      const open = expanded === i;
+                      return (
+                        <div key={i} className="pk-record">
+                          <div className="lm-event pk-record-head" onClick={() => setExpanded(open ? -1 : i)}>
+                            <span className="lm-ev-time">{fmtT(rec.end_ts)}</span>
+                            <span className="lm-ev-msg">
+                              {scores.map((s) => `${s.user_id === (winner && winner.user_id) ? '🏆' : ''}${formatNumber(s.score)}`).join(' : ')}
+                            </span>
+                            <span className="pk-toggle">{open ? '收起' : '详情'}</span>
+                          </div>
+                          {open && (
+                            <div className="pk-record-detail">
+                              {(rec.armies || []).map((army, j) => (
+                                <div key={j} className="pk-army">
+                                  <div className="pk-army-head">主播 {army.anchor_id} 贡献榜</div>
+                                  {(army.rank_list || []).slice(0, 5).map((u, k) => (
+                                    <div key={k} className="pk-rank-row">
+                                      <span>{k + 1}. {u.nickname || u.user_id}</span>
+                                      <span>{formatNumber(u.score)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ---- 扫码登录弹窗 (2026-11-08): 界面内显示二维码, 扫码后落 douyin_profile, 替代手动 login.bat ----
@@ -3074,6 +3279,8 @@ function App() {
           </div>
 
           <LiveMonitorPanel embedded />
+
+          <PKRecordsPanel />
         </section>
 
         <T6RankBoardPanel />
