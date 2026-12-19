@@ -415,6 +415,7 @@ def _pick_token() -> str:
 
 
 TOKEN_UID: str | None = None  # token 本人 uid (lazy; 见 _token_uid)
+_PG_FAILED: set[str] = set()  # uids already failed via unidbg pay_grade_of
 
 
 def _all_tokens() -> list[tuple[str, str]]:
@@ -516,6 +517,7 @@ def query_user(raw_text: str) -> dict:
             if pg0 and pg0.get("sec_uid"):
                 sec_seen = pg0["sec_uid"]
         except Exception as exc:
+            _PG_FAILED.add(uid)  # unidbg dead for this uid - don't retry below
             if "20001" in str(exc):
                 # 20001 = 按 uid 查无此人 → 输入多半是抖音号/short_id 而非 uid,
                 # 用 v2 搜索精确匹配换真 uid (2026-11-26: 98422505740 实证 =
@@ -532,28 +534,35 @@ def query_user(raw_text: str) -> dict:
                         errors.append("消费等级: 数字号兜底解析 uid 失败")
                 else:
                     errors.append(f"消费等级: {str(exc)[:120]} (按 uid/抖音号均未命中)")
-            else:
-                errors.append(f"消费等级: {str(exc)[:120]}")
+            # non-20001: section 2 below handles oracle fallback + reporting
 
     # 2. 消费等级 (无论上面哪条路径, 此处按最终 uid 统一查一次)
     user: dict = {"uid": uid}
     if sec_seen:
         user["sec_uid"] = sec_seen
-    try:
-        pg = pay_grade_of(uid)
+    pg_err = ""
+    if uid in _PG_FAILED:
+        pg = None  # unidbg already failed for this uid earlier in this call
+    else:
+        try:
+            pg = pay_grade_of(uid)
+        except Exception as exc:
+            pg = None
+            _PG_FAILED.add(uid)
+            pg_err = str(exc)[:120]
         if pg:
             user.update(pg)
-    except Exception as exc:
-        # 2026-12-19: unidbg 签名器已死 (NEPTUNE) — 回落 oracle 链 (设备在场时可用)
+    if pg is None:
+        # 2026-12-19: unidbg signer dead (NEPTUNE) - fall back to device oracle
         try:
             from .oracle_reads import pay_grade_oracle
             pg2 = pay_grade_oracle(uid)
             if pg2:
                 user.update(pg2)
             else:
-                errors.append(f"消费等级: oracle 链也失败 (设备未运行/头族过期)")
+                errors.append("消费等级: oracle 链也失败 (设备未运行/头族过期)")
         except Exception as exc2:
-            errors.append(f"消费等级: {str(exc)[:60]} / oracle: {str(exc2)[:60]}")
+            errors.append(f"消费等级: {pg_err or str(exc2)[:60]}")
 
     # 3. 粉丝团 — 2026-11-24 重构 (实测纠正 e122 错误结论):
 # ent/fandom/user/fandoms/?uid= 对 uid 参数免疫, 恒返回 token 本人团列表
@@ -645,7 +654,7 @@ def query_user(raw_text: str) -> dict:
             # anchor_uid==uid; 灯牌等级读顶层 live_fans_club_badge (对他人也下发)。
             # 2026-11-26: light_medal_cnt>0 但 joined_days=0 = "有灯牌记录未入圈"
             # (alloy 小号在 安若/瑞安 两团实测) — 也保留展示, 不再静默过滤。
-            for c in probe_clubs[:40]:
+            def _probe_club(c):
                 q = urlencode({**DEV, "fandom_id": c["fandom_id"],
                                "target_user_id": uid})
                 try:
@@ -673,7 +682,12 @@ def query_user(raw_text: str) -> dict:
                         })
                 except Exception as exc:
                     errors.append(f"probe[{c['title'][:12]}]: {str(exc)[:80]}")
-                time.sleep(0.3)
+                return c
+            # 2026-12-20: parallelized (6 workers) - serial 40 probes with
+            # 0.3s sleeps were ~21s of the 58s total query time.
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(_probe_club, probe_clubs[:40]))
             # 已入团在前; 仅灯牌记录 (未入圈) 的随后; 都没有的丢弃
             clubs = ([c for c in probe_clubs[:40] if c.get("is_member")]
                      + [c for c in probe_clubs[:40] if c.get("badge_only")])
@@ -704,6 +718,17 @@ def _load_json_file(p: Path, default):
         return default
 
 
+_UID_CACHE_LOCK = None  # lazy: threading.Lock (created on first import use)
+
+
+def _uid_cache_lock():
+    global _UID_CACHE_LOCK
+    if _UID_CACHE_LOCK is None:
+        import threading as _th
+        _UID_CACHE_LOCK = _th.Lock()
+    return _UID_CACHE_LOCK
+
+
 def _resolve_anchor_uid(label: str, sec_uid: str, cache: dict) -> str | None:
     """Query-lib anchor label -> numeric uid. Persisted cache in
     data/lib_anchor_uids.json; on miss, resolve once via oracle
@@ -720,12 +745,13 @@ def _resolve_anchor_uid(label: str, sec_uid: str, cache: dict) -> str | None:
     except Exception:
         uid = None
     if uid:
-        cache[key] = uid
-        try:
-            _lib_uid_cache_path().write_text(
-                json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
+        with _uid_cache_lock():
+            cache[key] = uid
+            try:
+                _lib_uid_cache_path().write_text(
+                    json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+            except Exception:
+                pass
     return uid
 
 
@@ -761,9 +787,10 @@ def query_lib_membership(uid: str, token: str) -> list[dict]:
     lib = _load_json_file(lib_p, [])
     uid_cache = _load_json_file(_lib_uid_cache_path(), {})
 
-    out = []
-    probed = 0
-    for e in lib:
+    def _probe_entry(e):
+        """calendar oracle + personal/meta for one library anchor. Thread-safe:
+        uid_cache writes go through _resolve_anchor_uid which rewrites the
+        whole file (rare: only on cache miss); reads are GIL-atomic."""
         label = e.get("label") or e.get("nickname") or ""
         sec = e.get("sec_uid") or ""
         entry = {"label": label, "sec_uid": sec, "anchor_uid": None,
@@ -776,7 +803,6 @@ def query_lib_membership(uid: str, token: str) -> list[dict]:
             if fid:
                 entry["fandom_id"] = fid
                 try:
-                    probed += 1
                     q = urlencode({**DEV, "fandom_id": fid,
                                    "target_user_id": uid})
                     m = _token_get(f"{BASE_FANDOM}/ent/fandom/personal/meta/?{q}",
@@ -792,7 +818,11 @@ def query_lib_membership(uid: str, token: str) -> list[dict]:
                                                or (badge or {}).get("fans_badge_status"))
                 except Exception:
                     pass
-        out.append(entry)
-        if probed >= 40:
-            break
+        return entry
+
+    # 2026-12-20: parallelized (8 workers) — serial loop was 46s for 26
+    # anchors (1.7s each), now bounded by the slowest probe (~5-8s).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        out = list(pool.map(_probe_entry, lib[:40]))
     return out

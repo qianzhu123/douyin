@@ -36,16 +36,52 @@ _BASE = dict(publish_video_strategy_type=2, version_code=400700, app_name="aweme
              cdid="61eafaf6-6a6b-4423-bf00-bfa1b53b1fb5")
 
 
+_ORC = None      # module-level SignOracle singleton (attach is ~7s, reuse it)
+_ORC_LOCK = None
+
+
+def _oracle_lock():
+    global _ORC_LOCK
+    if _ORC_LOCK is None:
+        import threading as _th
+        _ORC_LOCK = _th.Lock()
+    return _ORC_LOCK
+
+
+def _get_oracle():
+    """Shared oracle instance; re-attaches only when dead. (2026-12-20:
+    per-call attach+detach cost 7-9s on every oracle request.)"""
+    global _ORC
+    with _oracle_lock():
+        if _ORC is None:
+            from sign_client import SignOracle
+            try:
+                _ORC = SignOracle()
+            except Exception:
+                # device attach can time out on first attempt - retry once
+                time.sleep(2)
+                _ORC = SignOracle()
+        return _ORC
+
+
 def _oracle_heads(url):
-    from sign_client import SignOracle
-    orc = SignOracle()
-    try:
-        r = orc.sign(url, JAR)
-        if "heads" not in r:
-            raise ValueError(f"oracle sign failed: {r}")
-        return r["heads"]
-    finally:
-        orc.detach()
+    orc = _get_oracle()
+    r = orc.sign(url, JAR, timeout=20)  # first sign after attach can be slow
+    if "heads" not in r:
+        # stale attach - reset and retry once
+        global _ORC
+        with _oracle_lock():
+            try:
+                orc.detach()
+            except Exception:
+                pass
+            from sign_client import SignOracle
+            _ORC = SignOracle()
+            orc = _ORC
+        r = orc.sign(url, JAR, timeout=20)
+    if "heads" not in r:
+        raise ValueError(f"oracle sign failed: {r}")
+    return r["heads"]
 
 
 def _send(url):
