@@ -1485,7 +1485,10 @@ def fansclub_recapture(body: dict) -> dict:
             return {"ok": False,
                     "reason": f"所有账户 token 均 <{min_age:g} 天, 无需重抓"}
         label = None  # 保持全量语义, 但队列缩为 stale
-    stale_labels = stale  # 全量路径的抓取队列 (单账户路径未定义, _run 里按 label 判断)
+    # 2026-12-19 fix: single-label path never entered the age-filter block,
+    # so `stale` was undefined -> NameError -> HTTP 500 on every manual
+    # single-account recapture. Build the queue explicitly per path.
+    stale_labels = [label] if label is not None else stale
     with _recapture_lock:
         if _recapture_state["running"]:
             return {"ok": False, "reason": f"重抓进行中 ({_recapture_state['current'] or '准备中'})"}
@@ -1506,7 +1509,8 @@ def fansclub_recapture(body: dict) -> dict:
                 # attach/校验/完成) 实时进 state log, 前端轮询即可见 (用户要求
                 # "抓取dy1/打开抖音/抓取成功"这类关键进度可见, 非黑盒等待)
                 _recapture_state["log"].append({"label": lb, "ok": None, "detail": "排队中…"})
-                p = _sp.Popen(["python", "-X", "utf8", _RECAPTURE_SCRIPT, lb],
+                p = _sp.Popen(["D:/tools/Dev/Runtime/uvenvs/tools/Scripts/python.exe",
+                               "-X", "utf8", _RECAPTURE_SCRIPT, lb],
                               stdout=_sp.PIPE, stderr=_sp.STDOUT)
                 _recapture_proc[0] = p
                 ok = False
