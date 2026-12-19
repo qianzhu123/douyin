@@ -101,7 +101,15 @@ def pay_grade_oracle(uid):
     u = data.get("user") or data
     if not u:
         return None
-    return {"pay_grade": u.get("pay_grade") or {},
+    pg = u.get("pay_grade") or {}
+    av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
+    av_urls = av.get("url_list") or []
+    # 与 pay_grade_of (unidbg 版) 同形状: 前端读 pay_level/grade_min/avatar
+    return {"uid": str(u.get("id_str") or u.get("id") or uid),
+            "sec_uid": u.get("sec_uid") or "",
             "nickname": u.get("nickname"),
-            "sec_uid": u.get("sec_uid"),
-            "uid": str(uid)}
+            "avatar": av_urls[0] if av_urls else (av.get("uri") or ""),
+            "pay_level": pg.get("level"),
+            "total_diamond": pg.get("total_diamond_count"),
+            "grade_min": pg.get("this_grade_min_diamond"),
+            "grade_max": pg.get("this_grade_max_diamond")}
