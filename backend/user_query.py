@@ -546,7 +546,8 @@ def query_user(raw_text: str) -> dict:
         uid = resolve_uid(sec, token)
         if not uid:
             return {"ok": False, "input": raw_text,
-                    "reason": "sec_uid 解析 uid 失败 (签名/网络)", "user": None,
+                    "reason": "解析 uid 失败 — 签名设备离线 (真机抖音进程未运行且授权旗标过期)。"
+                            "请发「授权真机调试」后重试，或改用纯数字 uid 直查", "user": None,
                     "clubs": [], "errors": []}
     else:
         uid = parsed["value"]
