@@ -3609,6 +3609,35 @@ function DownloadPreview({ preview, selectedUrls, selectedMedia, onToggle, onTog
 //   · 卡片点击直接选中/取消 (✓圈), 仅右下角跳转按钮才打开原页
 //   · 筛选: 关键词需点「搜索」按钮(或回车)才生效; 作者下拉即时
 //   · 切换账户: 先读目标槽位落盘数据 (快), 登录态探测放后台, 不再先清空列表
+function CaptchaRecoveryBar() {
+  const [st, setSt] = React.useState('idle'); // idle|recovering|waiting|done
+  const recover = async () => {
+    setSt('recovering');
+    try {
+      await fetch(`${API_BASE}/api/captcha/recover`, { method: 'POST' });
+      setSt('waiting');
+      const t = setInterval(async () => {
+        const d = await fetch(`${API_BASE}/api/captcha/status`).then((x) => x.json()).catch(() => null);
+        if (d && d.cdpr && !d.captcha) {
+          clearInterval(t);
+          await fetch(`${API_BASE}/api/captcha/reheadless`, { method: 'POST' });
+          setSt('done');
+        }
+      }, 3000);
+    } catch { setSt('idle'); }
+  };
+  return (
+    <div className="notice">
+      {st === 'waiting' ? '已弹出可见 Chrome 窗口 — 请在窗口中完成验证码，完成后自动切回无头并重试'
+        : st === 'recovering' ? '正在切换 Chrome 为可见模式…'
+        : st === 'done' ? '验证码已通过，已切回无头 — 请重新点「刷新」拉取'
+        : <>self 页被风控验证码拦截
+            <button className="secondary" style={{ marginLeft: 8 }} onClick={recover}>一键弹窗过验证码</button>
+          </>}
+    </div>
+  );
+}
+
 function LikedVideosPanel() {
   const [kind, setKind] = React.useState('like');
   const [items, setItems] = React.useState([]);      // 当前显示的切片
@@ -4047,6 +4076,7 @@ function LikedVideosPanel() {
       {running && fs.kind === kind && (
         <div className="empty">后台拉取中: 已扫 {fs.count} / 目标 {fs.target}{fs.mode === '定向' ? ` · 已匹配 ${fs.matched}` : ''} (可继续浏览, 完成后自动刷新)</div>
       )}
+      {fs?.error && /验证码|风控/.test(fs.error) && <CaptchaRecoveryBar />}
       {busy && !items.length && <div className="empty">读取本地缓存…</div>}
       {/* 界内固定高度滚动列表 (五轮定案): 滚到底自动加载, 无「继续加载」按钮 */}
       <div className="liked-scroll" onScroll={onListScroll}>

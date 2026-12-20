@@ -779,6 +779,27 @@ def _liked_start(kind: str, target: int, query: str = "", author: str = "",
     return True
 
 
+@app.post("/api/captcha/recover")
+def captcha_recover() -> dict:
+    """Restart the headless CDP chrome in headed mode (same profile) so the
+    user can pass the captcha manually; cookies fall back into the profile."""
+    from .cdp_captcha import restart_headed
+    return restart_headed()
+
+
+@app.get("/api/captcha/status")
+def captcha_status() -> dict:
+    from .cdp_captcha import detect_captcha
+    return detect_captcha()
+
+
+@app.post("/api/captcha/reheadless")
+def captcha_reheadless() -> dict:
+    """Switch back to headless after the manual captcha pass."""
+    from .cdp_captcha import reheadless
+    return reheadless()
+
+
 @app.post("/api/liked/fetch-cancel")
 def liked_fetch_cancel() -> dict:
     """终止当前拉取 (已扫到的保留并落盘; 采集循环在下一轮滚动前退出)。"""

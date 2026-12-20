@@ -196,6 +196,14 @@ def fetch_liked_items(kind: str = "like", target: int = 16,
                                 wait_until="domcontentloaded", timeout=30000)
                 await page.wait_for_timeout(6000)
                 # 真实点击 tab (SPA 忽略 showTab URL 参数, 必须点)
+                # 2026-12-20: douyin risk-walls fresh tabs; distinguish captcha
+                # from real logout so the user knows the actual remediation
+                pg_title = await page.title()
+                if pg_title == "验证码中间页":
+                    out["error"] = ("self 页被风控验证码拦截 (非登录失效) — "
+                                    "运行 backend/cdp_captcha.py restart_headed() "
+                                    "弹可见窗口人工过码后重试, 或等风控冷却")
+                    return
                 clicked = await page.evaluate("""(tabText) => {
                   const els = Array.from(document.querySelectorAll('span,div,a'));
                   const t = els.find(e => e.textContent.trim() === tabText && e.children.length === 0);
@@ -204,7 +212,8 @@ def fetch_liked_items(kind: str = "like", target: int = 16,
                   return true;
                 }""", tab_text)
                 if not clicked:
-                    out["error"] = f"self 页没找到“{tab_text}”tab (登录态可能失效)"
+                    out["error"] = (f"self 页没找到“{tab_text}”tab — "
+                                    f"页面标题: {pg_title[:20]} (若非个人页说明登录态已失效)")
                     return
                 await page.wait_for_timeout(5000)
                 await collect()
