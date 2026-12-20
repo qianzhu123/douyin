@@ -428,11 +428,16 @@ def _alias_lookup(douyin_id: str) -> dict | None:
 
 
 def _alias_store(douyin_id: str, sec_uid: str, uid: str, nickname: str) -> None:
+    """Store douyin_id/uid -> identity ONLY (2026-12-20 user verdict:
+    nicknames are not unique on douyin, so they must never be lookup keys)."""
     if not douyin_id or not sec_uid:
         return
     try:
         p = _id_alias_cache_path()
         cache = _load_json_file(p, {})
+        # purge nickname-keyed entries written by earlier versions
+        for k in [k for k in cache if cache[k].get("nickname") == k]:
+            cache.pop(k, None)
         cache[str(douyin_id).strip().lower()] = {
             "sec_uid": sec_uid, "uid": str(uid or ""),
             "nickname": nickname or "", "ts": int(time.time())}
@@ -565,9 +570,9 @@ def query_user(raw_text: str) -> dict:
                 reason = ("抖音号未匹配到用户 — 确认号码无误 (数字抖音号偶发限频, 可重试), "
                           "或改用「分享链接」粘贴")
             else:
-                reason = ("抖音号搜索未命中 — 搜索引擎未召回该用户 (召回池漂移, "
-                          "换时段重试可能命中), 或改用「分享链接」/主页链接粘贴 "
-                          "(确定性解析)")
+                reason = ("该抖音号未成功查询过 (无本地解析记录), 且搜索通道当前未召回 "
+                          "— 可改用「数字 uid」或「分享链接/主页链接」粘贴 (确定性解析); "
+                          "首次成功后此抖音号即永久缓存, 之后稳定直查")
             return {"ok": False, "input": raw_text, "reason": reason,
                     "user": None, "clubs": [], "errors": []}
         sec_seen = sec
