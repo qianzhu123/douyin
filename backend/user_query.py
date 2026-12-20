@@ -310,6 +310,34 @@ def resolve_uid(sec_uid: str, token: str) -> str | None:
 
 # ---- 三段查询 ----
 
+def pay_grade_token_only(uid: str) -> dict | None:
+    """Pay grade via webcast/user with X-Tt-Token headers ONLY (2026-12-20:
+    verified - no signature, no device needed; e122's signature requirement
+    was for the old unidbg chain). Full flat shape for the frontend."""
+    q = urlencode({**DEV, "target_uid": str(uid), "user_open_id": str(uid),
+                   "packed_level": 2, "with_host_info": 0})
+    d = _token_get(f"{BASE_WEBCAST}/webcast/user/?{q}",
+                   _pick_live_token())
+    if d.get("status_code") != 0:
+        return None
+    data = d.get("data") or {}
+    # shape: user fields directly under data (no nested .user in this variant)
+    u = data.get("user") or (data if data.get("id") or data.get("id_str") else {})
+    if not u:
+        return None
+    pg = u.get("pay_grade") or {}
+    av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
+    av_urls = av.get("url_list") or []
+    return {"uid": str(u.get("id_str") or u.get("id") or uid),
+            "sec_uid": u.get("sec_uid") or "",
+            "nickname": u.get("nickname"),
+            "avatar": av_urls[0] if av_urls else (av.get("uri") or ""),
+            "pay_level": pg.get("level"),
+            "total_diamond": pg.get("total_diamond_count"),
+            "grade_min": pg.get("this_grade_min_diamond"),
+            "grade_max": pg.get("this_grade_max_diamond")}
+
+
 def pay_grade_of(uid: str) -> dict | None:
     """消费等级 (webcast/user/?target_uid=; 任意用户; 需签名).
 
@@ -583,9 +611,19 @@ def query_user(raw_text: str) -> dict:
     if sec_seen:
         user["sec_uid"] = sec_seen
     pg_err = ""
-    if uid in _PG_FAILED:
-        pg = None  # unidbg already failed for this uid earlier in this call
-    else:
+    # 2026-12-20: token-only webcast/user works with X-Tt-Token headers (no
+    # signature, no device) - use it FIRST, before unidbg/oracle.
+    try:
+        pg_t = pay_grade_token_only(uid)
+        if pg_t:
+            user.update(pg_t)
+            pg = pg_t
+        else:
+            pg = None
+    except Exception as exc:
+        pg = None
+        pg_err = str(exc)[:120]
+    if pg is None and uid not in _PG_FAILED:
         try:
             pg = pay_grade_of(uid)
         except Exception as exc:
@@ -595,7 +633,7 @@ def query_user(raw_text: str) -> dict:
         if pg:
             user.update(pg)
     if pg is None:
-        # 2026-12-19: unidbg signer dead (NEPTUNE) - fall back to device oracle
+        # device oracle as last resort
         try:
             from .oracle_reads import pay_grade_oracle
             pg2 = pay_grade_oracle(uid)
