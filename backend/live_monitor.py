@@ -330,9 +330,12 @@ class LiveMonitor:
                     for st in self._rooms.values()
                 ]
                 self._add_event("info", f"{label or sec[:16]} 加入监控")
+                _set_user_monitor(sec, True)  # persist across restarts
                 return {"added": True, "running": True}
         # 未在跑: 以该目标启动 (走 start 的全套初始化)
         r = self.start([{"sec_uid": sec, "label": label, "redpacket": redpacket}])
+        if r.get("started"):
+            _set_user_monitor(sec, True)  # persist across restarts
         return {"added": bool(r.get("started")), "reason": r.get("reason", ""),
                 "running": bool(r.get("started"))}
 

@@ -112,11 +112,17 @@ async def guarded_connect_async(chromium, cdp_base: str = CDP_BASE,
     try:
         return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
     except Exception as exc:
-        if "Timeout" not in str(exc):
-            raise
-        if sweep_wedged_pages(cdp_base) <= 0:
-            raise
-        return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        msg = str(exc)
+        if "Timeout" in msg:
+            if sweep_wedged_pages(cdp_base) <= 0:
+                raise
+            return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        if "Connection closed while reading from the driver" in msg:
+            # dead node driver - a fresh connect spawns a new driver
+            import asyncio as _aio
+            await _aio.sleep(0.5)
+            return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        raise
 
 
 def guarded_connect_sync(chromium, cdp_base: str = CDP_BASE,
@@ -129,8 +135,13 @@ def guarded_connect_sync(chromium, cdp_base: str = CDP_BASE,
     try:
         return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
     except Exception as exc:
-        if "Timeout" not in str(exc):
-            raise
-        if sweep_wedged_pages(cdp_base) <= 0:
-            raise
-        return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        msg = str(exc)
+        if "Timeout" in msg:
+            if sweep_wedged_pages(cdp_base) <= 0:
+                raise
+            return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        if "Connection closed while reading from the driver" in msg:
+            import time as _t
+            _t.sleep(0.5)
+            return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+        raise
