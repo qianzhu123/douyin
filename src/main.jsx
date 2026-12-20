@@ -1065,18 +1065,28 @@ function UserQueryPanel() {
           </div>
         </div>
       )}
-      {clubs.length > 0 && (
+      {(() => {
+        // Hide clubs already covered by the query-lib checklist (same
+        // fandom_id) to avoid showing the same club twice (user report
+        // 2026-12-20: single club duplicated by the checklist below).
+        const libFids = new Set((result?.query_lib_membership || [])
+          .filter((e) => e.joined === true && e.fandom_id)
+          .map((e) => String(e.fandom_id)))
+        const ownClubs = clubs.filter(
+          (c) => !libFids.has(String(c.fandom_id || c.id || '')))
+        if (ownClubs.length === 0) return null
+        return (
         <div className="user-query-clubs">
           <div className="uq-clubs-title">
             {(() => {
-              const nMember = clubs.filter((c) => c.is_member).length
-              const nBadgeOnly = clubs.length - nMember
+              const nMember = ownClubs.filter((c) => c.is_member).length
+              const nBadgeOnly = ownClubs.length - nMember
               return nBadgeOnly > 0
                 ? `粉丝团（加入 ${nMember} 个 · 灯牌记录 ${nBadgeOnly} 个）`
-                : `粉丝团（加入 ${clubs.length} 个）`
+                : `粉丝团（加入 ${ownClubs.length} 个）`
             })()}
           </div>
-          {clubs.map((c) => (
+          {ownClubs.map((c) => (
             <div key={c.fandom_id} className="uq-club-row">
               <span className="uq-club-title">{c.title}</span>
               <span className="uq-club-meta">
@@ -1096,7 +1106,8 @@ function UserQueryPanel() {
             </div>
           ))}
         </div>
-      )}
+        )
+      })()}
       {result?.query_lib_membership?.length > 0 && (
         <div className="uq-section">
           <div className="uq-lib-head">查询库主播粉丝团检测</div>
