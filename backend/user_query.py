@@ -571,7 +571,10 @@ def query_user(raw_text: str) -> dict:
             return {"ok": False, "input": raw_text, "reason": reason,
                     "user": None, "clubs": [], "errors": []}
         sec_seen = sec
-        uid = resolve_uid(sec, token)
+        # alias hit carries the uid from the past success - zero resolution
+        uid = (alias or {}).get("uid") or ""
+        if not uid:
+            uid = resolve_uid(sec, token)
         if not uid:
             return {"ok": False, "input": raw_text,
                     "reason": "解析 uid 失败 — 签名设备离线 (真机抖音进程未运行且授权旗标过期)。"
