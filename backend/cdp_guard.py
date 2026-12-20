@@ -118,11 +118,20 @@ async def guarded_connect_async(chromium, cdp_base: str = CDP_BASE,
                 raise
             return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
         if "Connection closed while reading from the driver" in msg:
-            # dead node driver - a fresh connect spawns a new driver
+            # dead node driver - fresh connects spawn new drivers; retry with
+            # backoff (2026-12-21: single retry still failed when the driver
+            # subprocess was systematically broken; two more attempts survive
+            # transient process-table churn)
             import asyncio as _aio
-            await _aio.sleep(0.5)
-            return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
-        raise
+            for _delay in (0.5, 2.0):
+                await _aio.sleep(_delay)
+                try:
+                    return await chromium.connect_over_cdp(cdp_base,
+                                                           timeout=timeout_ms)
+                except Exception as _e2:
+                    if "Connection closed while reading from the driver" not in str(_e2):
+                        raise
+            raise
 
 
 def guarded_connect_sync(chromium, cdp_base: str = CDP_BASE,
@@ -142,6 +151,11 @@ def guarded_connect_sync(chromium, cdp_base: str = CDP_BASE,
             return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
         if "Connection closed while reading from the driver" in msg:
             import time as _t
-            _t.sleep(0.5)
-            return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
-        raise
+            for _delay in (0.5, 2.0):
+                _t.sleep(_delay)
+                try:
+                    return chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
+                except Exception as _e2:
+                    if "Connection closed while reading from the driver" not in str(_e2):
+                        raise
+            raise

@@ -196,6 +196,16 @@ def _resolve_via_name_search(text: str) -> str | None:
                       "unique_id": c.get("douyin_id"),
                       "nickname": c.get("nickname"),
                       "uid": c.get("uid")} for c in cands]
+            # persist every candidate so later douyin_id/short_id inputs hit
+            # the alias cache with the numeric uid (zero device forever)
+            for c in cands:
+                try:
+                    _alias_store(c.get("douyin_id") or c.get("nickname") or "",
+                                 c.get("sec_uid") or "",
+                                 c.get("uid") or "",
+                                 c.get("nickname") or "")
+                except Exception:
+                    pass
         except Exception:
             users = []
     if not users:
@@ -667,10 +677,33 @@ def query_user(raw_text: str) -> dict:
                     sec_fb = resolve_douyin_id(uid)
                 if sec_fb:
                     sec_seen = sec_fb
-                    real_uid = resolve_uid(sec_fb, token)
+                    # alias cache may already carry the numeric uid (SPA
+                    # search candidates are stored at resolution time)
+                    _alias = _load_json_file(_id_alias_cache_path(), {})
+                    alias_uid = ""
+                    for _k, _v in _alias.items():
+                        if _v.get("sec_uid") == sec_fb and _v.get("uid"):
+                            alias_uid = str(_v["uid"])
+                            break
+                    real_uid = alias_uid or resolve_uid(sec_fb, token)
                     if real_uid:
                         uid = real_uid
                     else:
+                        # zero-device: identity via legacy API + alias store,
+                        # limited result instead of a dead-end error
+                        ident = _legacy_resolve(sec_fb)
+                        if ident:
+                            _alias_store(ident.get("unique_id") or uid,
+                                         ident["sec_uid"], "",
+                                         ident.get("nickname") or "")
+                            return {"ok": True, "input": raw_text,
+                                    "user": {"sec_uid": ident["sec_uid"],
+                                             "nickname": ident["nickname"],
+                                             "avatar": ident["avatar"],
+                                             "unique_id": ident["unique_id"],
+                                             "limited": "数字 uid 未解析 — 消费等级与粉丝团需数字 uid；可改用「分享链接」或稍后重试 (SPA 搜索可用时自动补全)"},
+                                    "clubs": [], "query_lib_membership": [],
+                                    "errors": [], "queried_at": int(time.time())}
                         errors.append("消费等级: 数字号兜底解析 uid 失败")
                 else:
                     errors.append(f"消费等级: {str(exc)[:120]} (按 uid/抖音号均未命中)")
@@ -683,6 +716,7 @@ def query_user(raw_text: str) -> dict:
     pg_err = ""
     # 2026-12-20: token-only webcast/user works with X-Tt-Token headers (no
     # signature, no device) - use it FIRST, before unidbg/oracle.
+    short_id_signal = False
     try:
         pg_t = pay_grade_token_only(uid)
         if pg_t:
@@ -690,9 +724,50 @@ def query_user(raw_text: str) -> dict:
             pg = pg_t
         else:
             pg = None
+            # 'no record' = numeric input is a douyin_id/short_id, not a uid
+            short_id_signal = True
     except Exception as exc:
         pg = None
         pg_err = str(exc)[:120]
+    if pg is None and short_id_signal:
+        # 2026-12-21: numeric input is a douyin_id, not a uid - run the same
+        # resolution fallback as the 20001 path (SPA/oracle search + legacy
+        # identity), zero-device first.
+        sec_fb = _resolve_via_name_search(uid)
+        if not sec_fb:
+            sec_fb = resolve_douyin_id(uid)
+        if sec_fb:
+            sec_seen = sec_fb
+            _alias = _load_json_file(_id_alias_cache_path(), {})
+            alias_uid = ""
+            for _k, _v in _alias.items():
+                if _v.get("sec_uid") == sec_fb and _v.get("uid"):
+                    alias_uid = str(_v["uid"])
+                    break
+            real_uid = alias_uid or resolve_uid(sec_fb, token)
+            if real_uid:
+                uid = real_uid
+                try:
+                    pg_t = pay_grade_token_only(uid)
+                    if pg_t:
+                        user.update(pg_t)
+                        pg = pg_t
+                except Exception:
+                    pg = None
+            else:
+                ident = _legacy_resolve(sec_fb)
+                if ident:
+                    _alias_store(ident.get("unique_id") or uid,
+                                 ident["sec_uid"], "",
+                                 ident.get("nickname") or "")
+                    return {"ok": True, "input": raw_text,
+                            "user": {"sec_uid": ident["sec_uid"],
+                                     "nickname": ident["nickname"],
+                                     "avatar": ident["avatar"],
+                                     "unique_id": ident["unique_id"],
+                                     "limited": "数字 uid 未解析 — 消费等级与粉丝团需数字 uid；可改用「分享链接」或稍后重试 (SPA 搜索可用时自动补全)"},
+                            "clubs": [], "query_lib_membership": [],
+                            "errors": [], "queried_at": int(time.time())}
     if pg is None and uid not in _PG_FAILED:
         try:
             pg = pay_grade_of(uid)

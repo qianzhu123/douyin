@@ -309,6 +309,40 @@ def _bridge(coro_factory, timeout: float = 120.0):
         return ex.submit(lambda: asyncio.run(coro_factory())).result(timeout=timeout)
 
 
+async def _probe_login_coro(with_profile: bool) -> dict | None:
+    """One full login probe (fresh playwright driver) returning the state
+    dict or raising. Used by login_state's driver-death retry."""
+    from playwright.async_api import async_playwright
+
+    from .cdp_guard import guarded_connect_async
+
+    async def _run():
+        async with async_playwright() as pw:
+            b = await guarded_connect_async(pw.chromium, CDP,
+                                            timeout_ms=30000)
+            ctx = b.contexts[0]
+            cks = await ctx.cookies("https://www.douyin.com")
+            logged = any(c.get("name") in ("sessionid", "sid_tt") and c.get("value")
+                         for c in cks)
+            res = {"logged_in": logged, "nickname": "", "avatar": "", "uid": "",
+                   "error": ""}
+            if logged and with_profile:
+                page = await ctx.new_page()
+                try:
+                    await page.goto("https://www.douyin.com/user/self",
+                                    wait_until="domcontentloaded", timeout=25000)
+                    await page.wait_for_timeout(4500)
+                    t = await page.title()
+                    res["nickname"] = t.replace("- 抖音", "").strip()
+                finally:
+                    try:
+                        await page.close()
+                    except Exception:
+                        pass
+            return res
+    return await _run()
+
+
 def login_state(with_profile: bool = True) -> dict:
     """当前 CDP Chrome 的登录态 (60s TTL 缓存, 切换/登录/删除时清)。
 
@@ -369,11 +403,27 @@ def login_state(with_profile: bool = True) -> dict:
         # closed" 瞬态误报 (2026-11-14 用户实测)。不再把这种写进 error 展示,
         # 只标注 probe 失败; 登录态以 cookie 探测单独重试一次为准。
         msg = str(exc)
-        if "has been closed" in msg or "Target closed" in msg:
+        transient = ("has been closed" in msg or "Target closed" in msg
+                     or "Connection closed while reading from the driver" in msg)
+        if transient:
+            # driver death / probe kill: unknown state, not a real error.
+            # 2026-12-21 (user demand: Failed to fetch must never recur):
+            # mark probe-failed but retry the whole login probe once via a
+            # fresh executor loop; only surface an error if BOTH fail.
+            import asyncio as _aio
             try:
-                b2_probe = cdp_alive()
-                out["error"] = ""
-                if not b2_probe:
+                retry_res = _bridge(lambda: _probe_login_coro(with_profile))
+                if retry_res is not None:
+                    out.update(retry_res)
+                    out["error"] = retry_res.get("error", "")
+                else:
+                    out["error"] = ""
+            except Exception as _e2:
+                out["error"] = str(_e2)[:120] if "driver" not in str(_e2) else ""
+                if "driver" in str(_e2):
+                    out["error"] = "登录态探测连续失败 (浏览器驱动异常) — 请重启后端或稍后再试"
+            try:
+                if not cdp_alive():
                     out["cdp"] = False
             except Exception:
                 pass
