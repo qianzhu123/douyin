@@ -187,6 +187,18 @@ def _resolve_via_name_search(text: str) -> str | None:
     except Exception:
         users = []
     if not users:
+        # 2026-12-21: SPA-tab channel FIRST (zero device, healthy douyin.com
+        # tab in the shared chrome signs and sends the search itself).
+        try:
+            from .web_search_spatab import spa_search
+            cands = spa_search(text, count=10) or []
+            users = [{"sec_uid": c["sec_uid"],
+                      "unique_id": c.get("douyin_id"),
+                      "nickname": c.get("nickname"),
+                      "uid": c.get("uid")} for c in cands]
+        except Exception:
+            users = []
+    if not users:
         # 2026-12-18: name_search_v2 通道已死 (e125 头组 18.6 天) — 回落
         # search_oracle (设备 oracle 链, 设备在场时可用)。
         try:
