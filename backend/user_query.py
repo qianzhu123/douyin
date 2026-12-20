@@ -308,6 +308,43 @@ def resolve_uid(sec_uid: str, token: str) -> str | None:
         return None
 
 
+_LEGACY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "Chrome/120 Safari/537.36")
+
+
+def _legacy_resolve(sec_uid: str) -> dict | None:
+    """Zero-device identity resolution via iesdouyin legacy web API
+    (2026-12-20 verified: no signature, no cookie, no numeric uid).
+    Returns {sec_uid, unique_id, nickname, avatar} or None."""
+    if not sec_uid:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            f"https://www.iesdouyin.com/web/api/v2/user/info/?sec_uid={sec_uid}",
+            headers={"User-Agent": _LEGACY_UA}, timeout=10,
+            follow_redirects=True, verify=False)
+        if r.status_code != 200:
+            return None
+        body = r.text.lstrip()
+        if not body.startswith("{"):
+            return None
+        d = json.loads(body)
+        if d.get("status_code") != 0:
+            return None
+        u = d.get("user_info") or {}
+        if not u.get("sec_uid") and not u.get("nickname"):
+            return None
+        av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
+        av_urls = av.get("url_list") or []
+        return {"sec_uid": u.get("sec_uid") or sec_uid,
+                "unique_id": u.get("unique_id") or "",
+                "nickname": u.get("nickname") or "",
+                "avatar": av_urls[0] if av_urls else ""}
+    except Exception:
+        return None
+
+
 # ---- 三段查询 ----
 
 def pay_grade_token_only(uid: str) -> dict | None:
@@ -550,8 +587,21 @@ def query_user(raw_text: str) -> dict:
         sec_seen = parsed["value"]
         uid = resolve_uid(parsed["value"], token)
         if not uid:
+            # zero-device identity fallback: legacy API shows who this is,
+            # but numeric-uid data (pay_grade/fandoms) stays unavailable
+            ident = _legacy_resolve(parsed["value"])
+            if ident:
+                return {"ok": True, "input": raw_text,
+                        "user": {"sec_uid": ident["sec_uid"],
+                                 "nickname": ident["nickname"],
+                                 "avatar": ident["avatar"],
+                                 "unique_id": ident["unique_id"],
+                                 "limited": "数字 uid 未解析 — 消费等级与粉丝团需数字 uid 或已缓存身份"},
+                        "clubs": [], "query_lib_membership": [],
+                        "errors": [], "queried_at": int(time.time())}
             return {"ok": False, "input": raw_text,
-                    "reason": "sec_uid 解析 uid 失败 (签名/网络)", "user": None,
+                    "reason": "解析 uid 失败 — 签名设备离线且身份解析不可用。"
+                            "可改用纯数字 uid 直查", "user": None,
                     "clubs": [], "errors": []}
     elif parsed["kind"] == "douyin_id":
         # 2026-12-20: alias cache first - past successful resolutions of the
