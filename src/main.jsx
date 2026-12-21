@@ -1120,8 +1120,7 @@ function UserQueryPanel() {
                   : e.joined === false
                     ? '未加入'
                     : e.anchor_uid && !e.fandom_id
-                      ? '未开放粉丝团圈子（该主播无团可查）'
-                      : '暂无数据（主播 uid 解析失败，重试可恢复）'}
+                      ? '旧式粉丝团（未接入新版圈子体系，成员等级需设备通道）'            : '暂无数据（主播 uid 解析失败，重试可恢复）'}
               </span>
             </div>
           ))}
