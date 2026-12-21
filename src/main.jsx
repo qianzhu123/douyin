@@ -68,7 +68,6 @@ function mergeAccount(account) {
 // ---- 粉丝团签到面板 (PC 直连, 凭证来自 data/fansclub_tokens/) ----
 // ---- 左侧快速导航 (用户指定 2026-11-04: 项目内容过多, 侧边栏跳转) ----
 const NAV_ITEMS = [
-  { id: 'sec-oneway', label: '单向取关' },
   { id: 'sec-accounts', label: '账户与直播' },
   { id: 'sec-t6', label: '主播榜单' },
   { id: 'sec-boards', label: '榜单' },
@@ -3279,16 +3278,6 @@ function App() {
           </div>
         )}
 
-        <section className="panel" id="sec-oneway">
-          <div className="panel-head">
-            <div>
-              <h2>单向取关检测</h2>
-              <p>当前登录账户的关注/粉丝对比 — 逐页收集，需几分钟</p>
-            </div>
-          </div>
-          <OneWayCheck />
-        </section>
-
         <section className="panel account-panel" id="sec-accounts">
           <div className="panel-head">
             <div>
@@ -3296,6 +3285,7 @@ function App() {
               <p>开播提醒 / 人数显示 — 监控目标从主播库勾选加入，下播自动结束</p>
             </div>
             <div className="panel-actions">
+              <button onClick={() => setOwayOpen(true)}>单向取关检测</button>
               <button onClick={() => setLibraryOpen(true)}>
                 <Search size={16} /> 主播库 ({accounts.length})
               </button>
@@ -3478,6 +3468,19 @@ function App() {
           onClose={() => setSearchOpen(false)}
           onChanged={loadAccounts}
         />
+      )}
+
+      {owayOpen && (
+        <div className="modal-backdrop" onClick={() => setOwayOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}
+               style={{ maxWidth: 560, width: '92%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>单向取关检测</h3>
+              <button className="secondary" onClick={() => setOwayOpen(false)}>关闭</button>
+            </div>
+            <OneWayCheck />
+          </div>
+        </div>
       )}
 
       {qrLoginOpen && (
