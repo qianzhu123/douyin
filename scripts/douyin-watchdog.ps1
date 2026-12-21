@@ -28,7 +28,7 @@ if (-not ($Health -and $Health.StatusCode -eq 200)) {
 try {
     $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8000/api/liked/account?probe=0" -TimeoutSec 30
     $json = $r.Content | ConvertFrom-Json
-    if ($json.error -and $json.error -match "driver") {
+    if ($json.error -and ($json.error -match "driver" -or $json.error -match "驱动异常")) {
         # persist consecutive-failure count in a state file
         $stateFile = "D:\code\myweb\douyin\scripts\watchdog_driver_state.txt"
         $count = 0
