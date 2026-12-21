@@ -40,12 +40,14 @@ def _is_captcha(title: str) -> bool:
 
 
 async def _run_search(keyword: str, count: int) -> list[dict[str, Any]]:
+    from playwright.async_api import async_playwright
+
     from .cdp_guard import guarded_connect_async
 
     results: list[dict[str, Any]] = []
-    # shared persistent runtime: no per-call driver spawn
-    browser = await guarded_connect_async(timeout_ms=CDP_TIMEOUT_MS)
-    if True:
+    async with async_playwright() as pw:
+        browser = await guarded_connect_async(pw.chromium,
+                                              timeout_ms=CDP_TIMEOUT_MS)
         ctx = browser.contexts[0]
         # prefer an existing douyin.com SPA tab; else open a new one
         page = None
