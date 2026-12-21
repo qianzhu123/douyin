@@ -3637,6 +3637,60 @@ function CaptchaRecoveryBar() {
   );
 }
 
+// One-way unfollow check (2026-12-21): SPA-collect following/follower of
+// the logged-in account, show entries present in following but not follower.
+function OneWayCheck() {
+  const [st, setSt] = React.useState('idle');
+  const [data, setData] = React.useState(null);
+  const [err, setErr] = React.useState('');
+  const poll = React.useRef(null);
+
+  const start = async () => {
+    setSt('running'); setErr('');
+    try {
+      const r = await fetch(`${API_BASE}/api/follow/oneway-check`, { method: 'POST' });
+      const d = await r.json();
+      if (!d.ok) { setErr(d.reason || 'fail'); setSt('error'); return; }
+      poll.current = setInterval(async () => {
+        const sv = await fetch(`${API_BASE}/api/follow/oneway-status`).then((x) => x.json());
+        if (sv.done) {
+          clearInterval(poll.current);
+          if (sv.error) { setErr(sv.error); setSt('error'); }
+          else { setData(sv); setSt('done'); }
+        }
+      }, 3000);
+    } catch (e) { setErr(String(e.message || e)); setSt('error'); }
+  };
+
+  React.useEffect(() => () => poll.current && clearInterval(poll.current), []);
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button className="secondary" disabled={st === 'running'} onClick={start}>
+          {st === 'running' ? 'checking (collecting pages, minutes)…' : 'OneWay Check'}
+        </button>
+        {st === 'done' && data?.counts && (
+          <span style={{ fontSize: 13, color: '#64839d' }}>
+            following {data.counts.following} / follower {data.counts.follower} / oneway <b style={{ color: '#d63031' }}>{data.counts.one_way}</b>
+          </span>
+        )}
+      </div>
+      {err && <div className="notice">{err}</div>}
+      {st === 'done' && data?.one_way && (
+        <div style={{ maxHeight: 320, overflowY: 'auto', marginTop: 8 }}>
+          {data.one_way.map((u) => (
+            <div key={u.sec} style={{ padding: '4px 0' }}>
+              {u.nick || '(no nick)'}
+              <span style={{ color: '#9aa7b3', marginLeft: 8, fontSize: 12 }}>{u.sec.slice(0, 24)}…</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LikedVideosPanel() {
   const [kind, setKind] = React.useState('like');
   const [items, setItems] = React.useState([]);      // 当前显示的切片
@@ -3984,6 +4038,8 @@ function LikedVideosPanel() {
           )}
         </div>
       </div>
+      <OneWayCheck />
+
 
       {/* 登录态状态条 (三轮重做: 账户块醒目化 + 添加/删除 + 下载) */}
       <div className="liked-acct">

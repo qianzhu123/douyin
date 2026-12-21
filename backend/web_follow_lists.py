@@ -1,0 +1,125 @@
+"""backend/web_follow_lists.py — logged-in account's follow lists via SPA tab.
+
+The app-domain following/follower list endpoints now require device signing
+(2026-11 tightening). Zero-device path: the shared chrome's douyin.com SPA
+renders /user/self with follow counters; clicking a counter opens the full
+list page; scrolling collects user cards (sec_uid + nickname).
+
+Also provides one-way unfollow detection: following entries whose sec_uid
+is absent from the follower list.
+
+Raises RuntimeError with actionable text when the captcha wall is up.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+# page-text for the counter prefixes (user-facing DOM strings, allowed)
+_PFX = {"following": "\u5173\u6ce8", "follower": "\u7c89\u4e1d"}
+
+_SCROLL_JS = """() => {
+    // scroll every scrollable container (the list page nests several;
+    // scrolling only the biggest misses the virtualized list body)
+    const scs = [...document.querySelectorAll('div')]
+        .filter(d => d.scrollHeight > d.clientHeight + 100)
+        .sort((a, b) => (b.scrollHeight - b.clientHeight) -
+                        (a.scrollHeight - a.clientHeight));
+    scs.forEach(d => d.scrollTop = d.scrollHeight);
+    window.scrollTo(0, document.body.scrollHeight);
+}"""
+
+_CARDS_JS = """() => {
+    const out = [];
+    document.querySelectorAll('a[href*="/user/MS4w"]').forEach(a => {
+        const m = (a.getAttribute('href')||'').match(/user\\/(MS4w[0-9A-Za-z_-]+)/);
+        if (m) out.push({sec: m[1],
+            nick: (a.closest('li,div[class]')||a).textContent.trim().split('\\n')[0].slice(0,30)});
+    });
+    return out;
+}"""
+
+
+def _bridge(coro, timeout: float = 1800.0):
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(1) as ex:
+        return ex.submit(lambda: asyncio.run(coro)).result(timeout=timeout)
+
+
+async def _collect_one(kind_prefix: str, max_count: int, max_stalls: int = 10):
+    from playwright.async_api import async_playwright
+
+    from .cdp_guard import guarded_connect_async
+
+    users: dict[str, dict] = {}
+    async with async_playwright() as pw:
+        browser = await guarded_connect_async(pw.chromium, timeout_ms=20000)
+        ctx = browser.contexts[0]
+        page = await ctx.new_page()
+        try:
+            await page.goto("https://www.douyin.com/user/self",
+                            wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(6000)
+            title = await page.title()
+            if title == "验证码中间页":
+                raise RuntimeError("self 页被验证码拦截 — 请先在面板执行一键过验证码")
+            clicked = await page.evaluate(
+                """(pfx) => {
+                    const el = [...document.querySelectorAll('div.A_gLREDy')].find(
+                        e => ((e.textContent||'').trim()||'').startsWith(pfx));
+                    if (!el) return false;
+                    el.click();
+                    return true;
+                }""", kind_prefix)
+            if not clicked:
+                raise RuntimeError(f"未找到 {kind_prefix} 计数入口")
+            await page.wait_for_timeout(4000)
+            stalls = 0
+            for _ in range(1500):
+                cards = await page.evaluate(_CARDS_JS)
+                new = 0
+                for c in cards:
+                    if c["sec"] not in users:
+                        users[c["sec"]] = c
+                        new += 1
+                if len(users) >= max_count:
+                    break
+                if new == 0:
+                    stalls += 1
+                    if stalls >= max_stalls:
+                        break
+                else:
+                    stalls = 0
+                await page.evaluate(_SCROLL_JS)
+                await page.wait_for_timeout(900)
+            return list(users.values())
+        finally:
+            try:
+                await page.close()
+            except Exception:
+                pass
+
+
+def follow_lists(max_count: int = 8000) -> dict[str, Any]:
+    """Blocking entry: collect following + follower lists and compute
+    one-way unfollows (in following, absent from follower).
+    Returns {following, follower, one_way, counts}."""
+    t0 = time.time()
+    following = _bridge(_collect_one(_PFX["following"], max_count))
+    follower = _bridge(_collect_one(_PFX["follower"], max_count))
+    sec_f = {c["sec"] for c in follower}
+    one_way = [c for c in following if c["sec"] not in sec_f]
+    return {
+        "following": following,
+        "follower": follower,
+        "one_way": one_way,
+        "counts": {"following": len(following), "follower": len(follower),
+                   "one_way": len(one_way)},
+        "elapsed_s": round(time.time() - t0),
+    }

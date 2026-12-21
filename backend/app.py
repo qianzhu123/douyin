@@ -779,6 +779,50 @@ def _liked_start(kind: str, target: int, query: str = "", author: str = "",
     return True
 
 
+_oneway_job: dict = {"running": False, "done": False,
+                     "result": None, "error": "", "started_at": 0.0}
+_oneway_lock = threading.Lock()
+
+
+@app.post("/api/follow/oneway-check")
+def follow_oneway_check() -> dict:
+    """One-way unfollow check for the logged-in account (SPA tab, async job).
+    Poll /api/follow/oneway-status for progress and results."""
+    with _oneway_lock:
+        if _oneway_job["running"]:
+            return {"ok": False, "reason": "检测进行中"}
+        _oneway_job.update({"running": True, "done": False, "result": None,
+                            "error": "", "started_at": time.time()})
+
+    def _run():
+        try:
+            from .web_follow_lists import follow_lists
+            r = follow_lists()
+            with _oneway_lock:
+                _oneway_job.update({"running": False, "done": True,
+                                    "result": r, "error": ""})
+        except Exception as e:
+            with _oneway_lock:
+                _oneway_job.update({"running": False, "done": True,
+                                    "result": None,
+                                    "error": str(e)[:200]})
+
+    threading.Thread(target=_run, daemon=True).start()
+    return {"ok": True, "reason": "检测已启动 (SPA 逐页收集, 可能需要几分钟)"}
+
+
+@app.get("/api/follow/oneway-status")
+def follow_oneway_status() -> dict:
+    with _oneway_lock:
+        d = dict(_oneway_job)
+    r = d.get("result")
+    if r:
+        d["counts"] = r.get("counts")
+        d["one_way"] = r.get("one_way")
+        d.pop("result", None)
+    return d
+
+
 @app.post("/api/captcha/recover")
 def captcha_recover() -> dict:
     """Restart the headless CDP chrome in headed mode (same profile) so the
