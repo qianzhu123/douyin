@@ -310,16 +310,13 @@ def _bridge(coro_factory, timeout: float = 120.0):
 
 
 async def _probe_login_coro(with_profile: bool) -> dict | None:
-    """One full login probe (fresh playwright driver) returning the state
-    dict or raising. Used by login_state's driver-death retry."""
-    from playwright.async_api import async_playwright
-
+    """One full login probe reusing the shared persistent driver runtime
+    (no per-call spawn). Used by login_state's driver-death retry."""
     from .cdp_guard import guarded_connect_async
 
     async def _run():
-        async with async_playwright() as pw:
-            b = await guarded_connect_async(pw.chromium, CDP,
-                                            timeout_ms=30000)
+        b = await guarded_connect_async(None, CDP, timeout_ms=30000)
+        if True:
             ctx = b.contexts[0]
             cks = await ctx.cookies("https://www.douyin.com")
             logged = any(c.get("name") in ("sessionid", "sid_tt") and c.get("value")

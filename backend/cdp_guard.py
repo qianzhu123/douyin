@@ -28,6 +28,46 @@ import time
 CDP_BASE = "http://127.0.0.1:9222"
 
 
+# ---- persistent driver runtime (2026-12-21) ----
+# Root cause of the recurring "Connection closed while reading from the
+# driver": every call spawned a fresh node driver subprocess (start/stop),
+# and after enough cycles the backend's spawn broke permanently until
+# restart. A module-level runtime keeps ONE driver subprocess alive for the
+# backend's lifetime; the per-call connect_over_cdp reuses it.
+_PW_RUNTIME: dict = {"pw": None, "lock": None}
+
+
+def _pw_lock():
+    import asyncio as _aio
+    if _PW_RUNTIME["lock"] is None:
+        _PW_RUNTIME["lock"] = _aio.Lock()
+    return _PW_RUNTIME["lock"]
+
+
+async def get_persistent_pw():
+    """Lazily start the shared async_playwright runtime (driver subprocess
+    stays up). Returns the running Playwright instance."""
+    async with _pw_lock():
+        if _PW_RUNTIME["pw"] is None:
+            from playwright.async_api import async_playwright
+            _PW_RUNTIME["pw"] = await async_playwright().start()
+        return _PW_RUNTIME["pw"]
+
+
+async def reset_persistent_pw():
+    """Tear down the shared runtime (driver died) so the next call spawns
+    a fresh one."""
+    async with _pw_lock():
+        pw = _PW_RUNTIME["pw"]
+        if pw is not None:
+            try:
+                await pw.stop()
+            except Exception:
+                pass
+        _PW_RUNTIME["pw"] = None
+
+
+
 def _probe_page(ws_url: str, max_probe_s: float) -> bool:
     """单页探针: Runtime.evaluate('1+1') 在限时内答 '2' 即健康。"""
     from websocket import create_connection  # websocket-client
@@ -98,13 +138,17 @@ def sweep_wedged_pages(cdp_base: str = CDP_BASE, max_probe_s: float = 3.0,
     return closed
 
 
-async def guarded_connect_async(chromium, cdp_base: str = CDP_BASE,
+async def guarded_connect_async(chromium=None, cdp_base: str = CDP_BASE,
                                 timeout_ms: int = 30000):
     """connect_over_cdp 守卫版 (async_playwright)。
 
     预扫僵死页签 → connect; Timeout 则清扫 (关僵死页) 后重试一次;
-    清扫一无所获则原样抛 (说明卡的不是页签, 别死循环)。
+    驱动死亡则重置共享 runtime 再试; 清扫一无所获则原样抛。
+    chromium=None 时使用模块级持久 runtime (驱动子进程常驻, 避免
+    反复 spawn 导致的 "Connection closed" 死亡螺旋)。
     """
+    if chromium is None:
+        chromium = (await get_persistent_pw()).chromium
     try:
         sweep_wedged_pages(cdp_base)
     except Exception:
@@ -118,11 +162,11 @@ async def guarded_connect_async(chromium, cdp_base: str = CDP_BASE,
                 raise
             return await chromium.connect_over_cdp(cdp_base, timeout=timeout_ms)
         if "Connection closed while reading from the driver" in msg:
-            # dead node driver - fresh connects spawn new drivers; retry with
-            # backoff (2026-12-21: single retry still failed when the driver
-            # subprocess was systematically broken; two more attempts survive
-            # transient process-table churn)
+            # dead node driver - reset shared runtime (spawns fresh on next
+            # get) and retry with backoff
             import asyncio as _aio
+            await reset_persistent_pw()
+            chromium = (await get_persistent_pw()).chromium
             for _delay in (0.5, 2.0):
                 await _aio.sleep(_delay)
                 try:
