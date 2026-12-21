@@ -228,7 +228,7 @@ def _legacy_enrich(sec_uid: str) -> dict:
     Bursts trigger 444 blocks - throttle per call and retry once."""
     try:
         import httpx
-        time.sleep(0.8)
+        time.sleep(0.4)
         for _attempt in range(2):
             r = httpx.get(
                 f"https://www.iesdouyin.com/web/api/v2/user/info/?sec_uid={sec_uid}",
@@ -262,19 +262,25 @@ def oneway_check(max_count: int = 8000, on_progress=None) -> dict[str, Any]:
     t0 = time.time()
     r = _bridge(_collect_oneway_badges(max_count, on_progress=on_progress))
 
-    def _clean(entries):
+    def _clean(entries, base=0):
         out = []
-        for c in entries:
+        for i, c in enumerate(entries):
             enriched = _legacy_enrich(c["sec"])
+            if on_progress:
+                try:
+                    on_progress(base + i + 1)
+                except Exception:
+                    pass
             out.append({"sec": c["sec"],
                         "nick": c.get("nick") or "",
                         "douyin_id": enriched.get("unique_id") or "",
                         "avatar": enriched.get("avatar") or ""})
         return out
 
-    one_way = _clean(r["oneway"])
-    mutual = _clean(r["mutual"])
-    unknown = _clean(r["unknown"])
+    one_way = _clean(r["oneway"], base=len(r["all"]))
+    mutual = _clean(r["mutual"], base=len(r["all"]) + len(r["oneway"]))
+    unknown = _clean(r["unknown"],
+                     base=len(r["all"]) + len(r["oneway"]) + len(r["mutual"]))
     return {"one_way": one_way, "mutual": mutual, "unknown": unknown,
             "total_following": len(r["all"]),
             "elapsed_s": round(time.time() - t0)}
