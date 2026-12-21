@@ -138,7 +138,7 @@ _BADGE_COLLECT_JS = """() => {
         let card = a.parentElement;
         for (let i = 0; i < 4 && card; i++) {
             const t = card.textContent || '';
-            if (t.includes('已关注') || t.includes('互相关注')) break;
+            if (t.includes('已关注') || t.includes('相互关注')) break;
             card = card.parentElement;
         }
         const t = card ? (card.textContent||'') : '';
@@ -146,7 +146,7 @@ _BADGE_COLLECT_JS = """() => {
         let nick = (card ? (card.textContent||'') : '');
         nick = nick.split('已关注')[0].split('互相关注')[0].trim().slice(0, 30);
         out.push({sec: m[1], nick,
-                  badge: t.includes('互相关注') ? 'mutual'
+                  badge: t.includes('相互关注') ? 'mutual'
                        : t.includes('已关注') ? 'oneway' : 'unknown'});
     });
     return out;
