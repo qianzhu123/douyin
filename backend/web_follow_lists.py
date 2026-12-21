@@ -145,7 +145,8 @@ _BADGE_COLLECT_JS = """() => {
         const t = card ? (card.textContent||'') : '';
         // nickname = text before the follow-state button words
         let nick = (card ? (card.textContent||'') : '');
-        nick = nick.split('已关注')[0].split('互相关注')[0].trim().slice(0, 30);
+        nick = nick.split('已关注')[0].split('相互关注')[0]
+                   .replace('直播中', '').trim().slice(0, 30);
         out.push({sec: m[1], nick,
                   badge: t.includes('相互关注') ? 'mutual'
                        : t.includes('已关注') ? 'oneway' : 'unknown'});
