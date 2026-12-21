@@ -2800,6 +2800,7 @@ function App() {
   const [searchOpen, setSearchOpen] = React.useState(false);
   // 扫码登录弹窗 (2026-11-08): 顶栏按钮已撤 (协议搜索不依赖登录态), 保留状态兜底
   const [qrLoginOpen, setQrLoginOpen] = React.useState(false);
+  const [owayOpen, setOwayOpen] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [detectingUids, setDetectingUids] = React.useState(new Set());
