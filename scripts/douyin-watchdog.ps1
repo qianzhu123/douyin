@@ -32,19 +32,22 @@ try {
         # persist consecutive-failure count in a state file
         $stateFile = "D:\code\myweb\douyin\scripts\watchdog_driver_state.txt"
         $count = 0
-        if (Test-Path $stateFile) { $count = [int](Get-Content $stateFile -Raw) }
+        if (Test-Path $stateFile) {
+            $raw = (Get-Content $stateFile -Raw) -replace "\uFEFF", ""
+            try { $count = [int]($raw.Trim()) } catch { $count = 0 }
+        }
         $count++
-        Set-Content -Path $stateFile -Value $count -Encoding UTF8
+        [IO.File]::WriteAllText($stateFile, "$count", (New-Object System.Text.UTF8Encoding($false)))
         Log "driver error detected (consecutive=$count)"
         if ($count -ge 2) {
             Log "driver death persisted - restarting backend"
             & "D:\code\myweb\douyin\scripts\restart.ps1" >> $logFile 2>&1
-            Set-Content -Path $stateFile -Value 0 -Encoding UTF8
+            [IO.File]::WriteAllText($stateFile, "0", (New-Object System.Text.UTF8Encoding($false)))
             Log "backend restart issued for driver recovery"
         }
     } else {
         $stateFile = "D:\code\myweb\douyin\scripts\watchdog_driver_state.txt"
-        if (Test-Path $stateFile) { Set-Content -Path $stateFile -Value 0 -Encoding UTF8 }
+        if (Test-Path $stateFile) { [IO.File]::WriteAllText($stateFile, "0", (New-Object System.Text.UTF8Encoding($false))) }
     }
 } catch {
     # probe endpoint itself failing - likely transient, next run re-checks
