@@ -13,6 +13,7 @@ Raises RuntimeError with actionable text when the captcha wall is up.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any
 
@@ -212,10 +213,55 @@ async def _collect_oneway_badges(max_count: int):
                 pass
 
 
+_LEGACY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "Chrome/120 Safari/537.36")
+
+
+def _legacy_enrich(sec_uid: str) -> dict:
+    """sec_uid -> {unique_id, avatar} via iesdouyin legacy API (no device)."""
+    try:
+        import httpx
+        r = httpx.get(
+            f"https://www.iesdouyin.com/web/api/v2/user/info/?sec_uid={sec_uid}",
+            headers={"User-Agent": _LEGACY_UA}, timeout=10,
+            follow_redirects=True, verify=False)
+        if r.status_code != 200:
+            return {}
+        body = r.text.lstrip()
+        if not body.startswith("{"):
+            return {}
+        d = json.loads(body)
+        if d.get("status_code") != 0:
+            return {}
+        u = d.get("user_info") or {}
+        av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
+        av_urls = av.get("url_list") or []
+        return {"unique_id": u.get("unique_id") or "",
+                "avatar": av_urls[0].replace(".heic", ".jpeg") if av_urls else ""}
+    except Exception:
+        return {}
+
+
 def oneway_check(max_count: int = 8000) -> dict[str, Any]:
-    """Blocking entry: badge-based one-way unfollow scan (precise)."""
+    """Blocking entry: badge-based one-way unfollow scan (precise). Each
+    entry carries avatar + douyin_id (unique_id) via legacy enrichment -
+    the panel card format (avatar, nickname, douyin id; no sec_uid)."""
     t0 = time.time()
     r = _bridge(_collect_oneway_badges(max_count))
-    return {"one_way": r["oneway"], "mutual": r["mutual"],
-            "unknown": r["unknown"], "total_following": len(r["all"]),
+
+    def _clean(entries):
+        out = []
+        for c in entries:
+            enriched = _legacy_enrich(c["sec"])
+            out.append({"sec": c["sec"],
+                        "nick": c.get("nick") or "",
+                        "douyin_id": enriched.get("unique_id") or "",
+                        "avatar": enriched.get("avatar") or ""})
+        return out
+
+    one_way = _clean(r["oneway"])
+    mutual = _clean(r["mutual"])
+    unknown = _clean(r["unknown"])
+    return {"one_way": one_way, "mutual": mutual, "unknown": unknown,
+            "total_following": len(r["all"]),
             "elapsed_s": round(time.time() - t0)}

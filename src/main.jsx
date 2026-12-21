@@ -1015,6 +1015,8 @@ function UserQueryPanel() {
 
   return (
     <section className="panel" id="sec-user-query">
+      <OneWayCheck />
+
       <div className="panel-head">
         <div>
           <h2>用户查询</h2>
@@ -3668,21 +3670,28 @@ function OneWayCheck() {
     <div style={{ marginBottom: 12 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <button className="secondary" disabled={st === 'running'} onClick={start}>
-          {st === 'running' ? 'checking (collecting pages, minutes)…' : 'OneWay Check'}
+          {st === 'running' ? '检测中（逐页收集，需几分钟）…' : '单向取关检测'}
         </button>
         {st === 'done' && data?.counts && (
           <span style={{ fontSize: 13, color: '#64839d' }}>
-            following {data.counts.following} / follower {data.counts.follower} / oneway <b style={{ color: '#d63031' }}>{data.counts.one_way}</b>
+            关注 {data.counts.following} · 单向取关 <b style={{ color: '#d63031' }}>{data.counts.one_way}</b>
           </span>
         )}
       </div>
       {err && <div className="notice">{err}</div>}
       {st === 'done' && data?.one_way && (
-        <div style={{ maxHeight: 320, overflowY: 'auto', marginTop: 8 }}>
+        <div className="lib-list" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
           {data.one_way.map((u) => (
-            <div key={u.sec} style={{ padding: '4px 0' }}>
-              {u.nick || '(no nick)'}
-              <span style={{ color: '#9aa7b3', marginLeft: 8, fontSize: 12 }}>{u.sec.slice(0, 24)}…</span>
+            <div className="candidate-row" key={u.sec}>
+              {u.avatar ? <img src={u.avatar} alt="" referrerPolicy="no-referrer" /> : (
+                <div className="uq-avatar-blank" style={{ width: 40, height: 40 }}>
+                  {(u.nick || '?').slice(0, 1)}
+                </div>
+              )}
+              <div>
+                <strong>{u.nick || '(未取到昵称)'}</strong>
+                <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : u.sec.slice(0, 24) + '…'}</small>
+              </div>
             </div>
           ))}
         </div>
@@ -4038,7 +4047,6 @@ function LikedVideosPanel() {
           )}
         </div>
       </div>
-      <OneWayCheck />
 
 
       {/* 登录态状态条 (三轮重做: 账户块醒目化 + 添加/删除 + 下载) */}
