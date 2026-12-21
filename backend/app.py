@@ -781,7 +781,7 @@ def _liked_start(kind: str, target: int, query: str = "", author: str = "",
 
 _oneway_job: dict = {"running": False, "done": False,
                      "result": None, "error": "", "started_at": 0.0}
-_oneway_lock = threading.Lock()
+_oneway_lock = _th_admin.Lock()
 
 
 @app.post("/api/follow/oneway-check")
@@ -807,7 +807,7 @@ def follow_oneway_check() -> dict:
                                     "result": None,
                                     "error": str(e)[:200]})
 
-    threading.Thread(target=_run, daemon=True).start()
+    _th_admin.Thread(target=_run, daemon=True).start()
     return {"ok": True, "reason": "检测已启动 (SPA 逐页收集, 可能需要几分钟)"}
 
 
