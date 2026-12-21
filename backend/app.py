@@ -796,8 +796,8 @@ def follow_oneway_check() -> dict:
 
     def _run():
         try:
-            from .web_follow_lists import follow_lists
-            r = follow_lists()
+            from .web_follow_lists import oneway_check
+            r = oneway_check()
             with _oneway_lock:
                 _oneway_job.update({"running": False, "done": True,
                                     "result": r, "error": ""})
@@ -817,7 +817,10 @@ def follow_oneway_status() -> dict:
         d = dict(_oneway_job)
     r = d.get("result")
     if r:
-        d["counts"] = r.get("counts")
+        d["counts"] = {"following": r.get("total_following", 0),
+                       "one_way": len(r.get("one_way") or []),
+                       "mutual": len(r.get("mutual") or []),
+                       "unknown": len(r.get("unknown") or [])}
         d["one_way"] = r.get("one_way")
         d.pop("result", None)
     return d

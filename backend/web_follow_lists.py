@@ -123,3 +123,97 @@ def follow_lists(max_count: int = 8000) -> dict[str, Any]:
                    "one_way": len(one_way)},
         "elapsed_s": round(time.time() - t0),
     }
+
+
+# badge-based one-way scan (2026-12-21): following-list cards carry the
+# '已关注' button for one-way and '互相关注' for mutual - precise without
+# needing the (web-incomplete) follower list.
+_BADGE_COLLECT_JS = """() => {
+    const out = [];
+    const seen = new Set();
+    document.querySelectorAll('a[href*="/user/MS4w"]').forEach(a => {
+        const m = (a.getAttribute('href')||'').match(/user\\/(MS4w[0-9A-Za-z_-]+)/);
+        if (!m || seen.has(m[1])) return;
+        seen.add(m[1]);
+        let card = a.parentElement;
+        for (let i = 0; i < 4 && card; i++) {
+            const t = card.textContent || '';
+            if (t.includes('已关注') || t.includes('互相关注')) break;
+            card = card.parentElement;
+        }
+        const t = card ? (card.textContent||'') : '';
+        const nick = (card ? (card.textContent||'').split('\\n')[0] : '').trim().slice(0,30);
+        out.push({sec: m[1], nick,
+                  badge: t.includes('互相关注') ? 'mutual'
+                       : t.includes('已关注') ? 'oneway' : 'unknown'});
+    });
+    return out;
+}"""
+
+
+async def _collect_oneway_badges(max_count: int):
+    from playwright.async_api import async_playwright
+
+    from .cdp_guard import guarded_connect_async
+
+    users: dict[str, dict] = {}
+    async with async_playwright() as pw:
+        browser = await guarded_connect_async(pw.chromium, timeout_ms=20000)
+        ctx = browser.contexts[0]
+        page = await ctx.new_page()
+        try:
+            await page.goto("https://www.douyin.com/user/self",
+                            wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(6000)
+            title = await page.title()
+            if title == "验证码中间页":
+                raise RuntimeError("self 页被验证码拦截 — 请先在面板执行一键过验证码")
+            clicked = await page.evaluate(
+                """(pfx) => {
+                    const el = [...document.querySelectorAll('div.A_gLREDy')].find(
+                        e => ((e.textContent||'').trim()||'').startsWith(pfx));
+                    if (!el) return false;
+                    el.click();
+                    return true;
+                }""", _PFX["following"])
+            if not clicked:
+                raise RuntimeError("未找到关注计数入口")
+            await page.wait_for_timeout(4000)
+            stalls = 0
+            for _ in range(1500):
+                cards = await page.evaluate(_BADGE_COLLECT_JS)
+                new = 0
+                for c in cards:
+                    if c["sec"] not in users:
+                        users[c["sec"]] = c
+                        new += 1
+                if len(users) >= max_count:
+                    break
+                if new == 0:
+                    stalls += 1
+                    if stalls >= 10:
+                        break
+                else:
+                    stalls = 0
+                await page.evaluate(_SCROLL_JS)
+                await page.wait_for_timeout(900)
+            all_users = list(users.values())
+            oneway = [c for c in all_users if c["badge"] == "oneway"]
+            mutual = [c for c in all_users if c["badge"] == "mutual"]
+            unknown = [c for c in all_users if c["badge"] == "unknown"]
+            return {"all": all_users, "oneway": oneway,
+                    "mutual": mutual, "unknown": unknown}
+        finally:
+            try:
+                await page.close()
+            except Exception:
+                pass
+
+
+def oneway_check(max_count: int = 8000) -> dict[str, Any]:
+    """Blocking entry: badge-based one-way unfollow scan (precise)."""
+    t0 = time.time()
+    r = _bridge(_collect_oneway_badges(max_count))
+    return {"one_way": r["oneway"], "mutual": r["mutual"],
+            "unknown": r["unknown"], "total_following": len(r["all"]),
+            "elapsed_s": round(time.time() - t0)}
