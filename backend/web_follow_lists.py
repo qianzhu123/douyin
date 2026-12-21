@@ -224,7 +224,8 @@ _LEGACY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 
 def _legacy_enrich(sec_uid: str) -> dict:
-    """sec_uid -> {unique_id, avatar} via iesdouyin legacy API (no device).
+    """sec_uid -> {unique_id} via iesdouyin legacy API (no device).
+    2026-12-21: avatar enrichment dropped (only douyin_id needed).
     Bursts trigger 444 blocks - throttle per call and retry once."""
     try:
         import httpx
@@ -247,24 +248,62 @@ def _legacy_enrich(sec_uid: str) -> dict:
         if d.get("status_code") != 0:
             return {}
         u = d.get("user_info") or {}
-        av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
-        av_urls = av.get("url_list") or []
-        return {"unique_id": u.get("unique_id") or "",
-                "avatar": av_urls[0].replace(".heic", ".jpeg") if av_urls else ""}
+        return {"unique_id": u.get("unique_id") or ""}
     except Exception:
         return {}
 
 
+_IGNORE_PATH = None
+
+
+def _ignore_path():
+    global _IGNORE_PATH
+    if _IGNORE_PATH is None:
+        from .config import DATA_DIR
+        _IGNORE_PATH = DATA_DIR / "oneway_ignore.json"
+    return _IGNORE_PATH
+
+
+def _load_ignore() -> dict:
+    try:
+        return json.loads(_ignore_path().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def ignore_toggle(sec_uid: str, nick: str = "") -> dict:
+    """Add/remove a user from the one-way ignore list (2026-12-21): users
+    with long-term one-way follows that should not be re-reported."""
+    ig = _load_ignore()
+    if sec_uid in ig:
+        del ig[sec_uid]
+        action = "removed"
+    else:
+        ig[sec_uid] = {"nick": nick or "", "ts": int(time.time())}
+        action = "added"
+    _ignore_path().write_text(json.dumps(ig, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return {"action": action, "ignore": ig}
+
+
 def oneway_check(max_count: int = 8000, on_progress=None) -> dict[str, Any]:
-    """Blocking entry: badge-based one-way unfollow scan (precise). Each
-    entry carries avatar + douyin_id (unique_id) via legacy enrichment -
-    the panel card format (avatar, nickname, douyin id; no sec_uid)."""
+    """Blocking entry: badge-based one-way unfollow scan (precise). Entries
+    carry douyin_id via legacy enrichment. Users on the ignore list
+    (long-term one-way follows) are excluded from the one-way results."""
     t0 = time.time()
     r = _bridge(_collect_oneway_badges(max_count, on_progress=on_progress))
+    ignore = _load_ignore()
 
     def _clean(entries, base=0):
         out = []
         for i, c in enumerate(entries):
+            if c["sec"] in ignore:
+                if on_progress:
+                    try:
+                        on_progress(base + i + 1)
+                    except Exception:
+                        pass
+                continue
             enriched = _legacy_enrich(c["sec"])
             if on_progress:
                 try:
@@ -273,14 +312,15 @@ def oneway_check(max_count: int = 8000, on_progress=None) -> dict[str, Any]:
                     pass
             out.append({"sec": c["sec"],
                         "nick": c.get("nick") or "",
-                        "douyin_id": enriched.get("unique_id") or "",
-                        "avatar": enriched.get("avatar") or ""})
+                        "douyin_id": enriched.get("unique_id") or ""})
         return out
 
     one_way = _clean(r["oneway"], base=len(r["all"]))
     mutual = _clean(r["mutual"], base=len(r["all"]) + len(r["oneway"]))
     unknown = _clean(r["unknown"],
                      base=len(r["all"]) + len(r["oneway"]) + len(r["mutual"]))
+    ignored_hits = sum(1 for c in r["oneway"] if c["sec"] in ignore)
     return {"one_way": one_way, "mutual": mutual, "unknown": unknown,
+            "ignored_count": ignored_hits,
             "total_following": len(r["all"]),
             "elapsed_s": round(time.time() - t0)}

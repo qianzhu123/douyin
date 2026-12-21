@@ -817,6 +817,23 @@ def follow_oneway_check() -> dict:
     return {"ok": True, "reason": "检测已启动 (SPA 逐页收集, 可能需要几分钟)"}
 
 
+@app.post("/api/follow/oneway-ignore")
+def follow_oneway_ignore(payload: dict) -> dict:
+    """Toggle a user on the one-way ignore list (2026-12-21)."""
+    from .web_follow_lists import ignore_toggle
+    sec = str((payload or {}).get("sec_uid") or "").strip()
+    nick = str((payload or {}).get("nick") or "").strip()
+    if not sec:
+        raise HTTPException(status_code=400, detail="sec_uid required")
+    return ignore_toggle(sec, nick)
+
+
+@app.get("/api/follow/oneway-ignore")
+def follow_oneway_ignore_list() -> dict:
+    from .web_follow_lists import _load_ignore
+    return {"ignore": _load_ignore()}
+
+
 @app.get("/api/follow/oneway-status")
 def follow_oneway_status() -> dict:
     with _oneway_lock:

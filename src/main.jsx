@@ -3660,6 +3660,7 @@ function OneWayCheck({ autoStart = false }) {
   const [data, setData] = React.useState(null);
   const [err, setErr] = React.useState('');
   const [progress, setProgress] = React.useState(0);
+  const [igCount, setIgCount] = React.useState(0);
   const poll = React.useRef(null);
 
   const start = async () => {
@@ -3713,18 +3714,29 @@ function OneWayCheck({ autoStart = false }) {
         <div className="lib-list" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
           {data.one_way.map((u) => (
             <div className="candidate-row" key={u.sec}>
-              {u.avatar ? <img src={u.avatar} alt="" referrerPolicy="no-referrer" /> : (
-                <div className="uq-avatar-blank" style={{ width: 40, height: 40 }}>
-                  {(u.nick || '?').slice(0, 1)}
-                </div>
-              )}
+              <div className="uq-avatar-blank" style={{ width: 40, height: 40 }}>
+                {(u.nick || '?').slice(0, 1)}
+              </div>
               <div>
                 <strong>{u.nick || '(未取到昵称)'}</strong>
-                <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : u.sec.slice(0, 24) + '…'}</small>
+                <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : '(抖音号未公开)'}</small>
               </div>
+              <button className="secondary icon-button" title="加入忽略名单，之后不再检测此人"
+                onClick={async () => {
+                  await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sec_uid: u.sec, nick: u.nick || '' }) });
+                  setData((prev) => ({ ...prev, one_way: prev.one_way.filter((x) => x.sec !== u.sec) }));
+                  setIgCount((n) => n + 1);
+                }}>
+                不再检测
+              </button>
             </div>
           ))}
         </div>
+      )}
+      {st === 'done' && igCount > 0 && (
+        <div className="notice">忽略名单：{igCount} 人（点「不再检测」加入的人不再出现在结果里；data/oneway_ignore.json 可随时恢复）</div>
       )}
     </div>
   );
