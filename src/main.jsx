@@ -3252,6 +3252,7 @@ function App() {
           </div>
         ) : (
           <div className="top-actions">
+            <button className="secondary" onClick={() => setOwayOpen(true)}>单向取关检测</button>
             <button className="secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> 搜索主播
             </button>
@@ -3286,7 +3287,6 @@ function App() {
               <p>开播提醒 / 人数显示 — 监控目标从主播库勾选加入，下播自动结束</p>
             </div>
             <div className="panel-actions">
-              <button onClick={() => setOwayOpen(true)}>单向取关检测</button>
               <button onClick={() => setLibraryOpen(true)}>
                 <Search size={16} /> 主播库 ({accounts.length})
               </button>
@@ -3479,7 +3479,7 @@ function App() {
               <h3 style={{ margin: 0 }}>单向取关检测</h3>
               <button className="secondary" onClick={() => setOwayOpen(false)}>关闭</button>
             </div>
-            <OneWayCheck />
+            <OneWayCheck autoStart />
           </div>
         </div>
       )}
