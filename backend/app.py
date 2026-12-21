@@ -792,7 +792,7 @@ def follow_oneway_check() -> dict:
         if _oneway_job["running"]:
             return {"ok": False, "reason": "检测进行中"}
         _oneway_job.update({"running": True, "done": False, "result": None,
-                            "error": "", "started_at": time.time()})
+                            "error": "", "started_at": _time_lv.time()})
 
     def _run():
         try:
