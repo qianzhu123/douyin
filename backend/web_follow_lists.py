@@ -155,7 +155,7 @@ _BADGE_COLLECT_JS = """() => {
 }"""
 
 
-async def _collect_oneway_badges(max_count: int):
+async def _collect_oneway_badges(max_count: int, on_progress=None):
     from playwright.async_api import async_playwright
 
     from .cdp_guard import guarded_connect_async
@@ -191,6 +191,11 @@ async def _collect_oneway_badges(max_count: int):
                     if c["sec"] not in users:
                         users[c["sec"]] = c
                         new += 1
+                if on_progress:
+                    try:
+                        on_progress(len(users))
+                    except Exception:
+                        pass
                 if len(users) >= max_count:
                     break
                 if new == 0:
@@ -219,13 +224,20 @@ _LEGACY_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 
 def _legacy_enrich(sec_uid: str) -> dict:
-    """sec_uid -> {unique_id, avatar} via iesdouyin legacy API (no device)."""
+    """sec_uid -> {unique_id, avatar} via iesdouyin legacy API (no device).
+    Bursts trigger 444 blocks - throttle per call and retry once."""
     try:
         import httpx
-        r = httpx.get(
-            f"https://www.iesdouyin.com/web/api/v2/user/info/?sec_uid={sec_uid}",
-            headers={"User-Agent": _LEGACY_UA}, timeout=10,
-            follow_redirects=True, verify=False)
+        time.sleep(0.8)
+        for _attempt in range(2):
+            r = httpx.get(
+                f"https://www.iesdouyin.com/web/api/v2/user/info/?sec_uid={sec_uid}",
+                headers={"User-Agent": _LEGACY_UA}, timeout=10,
+                follow_redirects=True, verify=False)
+            if r.status_code == 444:
+                time.sleep(3)
+                continue
+            break
         if r.status_code != 200:
             return {}
         body = r.text.lstrip()
@@ -243,12 +255,12 @@ def _legacy_enrich(sec_uid: str) -> dict:
         return {}
 
 
-def oneway_check(max_count: int = 8000) -> dict[str, Any]:
+def oneway_check(max_count: int = 8000, on_progress=None) -> dict[str, Any]:
     """Blocking entry: badge-based one-way unfollow scan (precise). Each
     entry carries avatar + douyin_id (unique_id) via legacy enrichment -
     the panel card format (avatar, nickname, douyin id; no sec_uid)."""
     t0 = time.time()
-    r = _bridge(_collect_oneway_badges(max_count))
+    r = _bridge(_collect_oneway_badges(max_count, on_progress=on_progress))
 
     def _clean(entries):
         out = []

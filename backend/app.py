@@ -780,7 +780,8 @@ def _liked_start(kind: str, target: int, query: str = "", author: str = "",
 
 
 _oneway_job: dict = {"running": False, "done": False,
-                     "result": None, "error": "", "started_at": 0.0}
+                     "result": None, "error": "", "started_at": 0.0,
+                     "progress": 0}
 _oneway_lock = _th_admin.Lock()
 
 
@@ -797,7 +798,12 @@ def follow_oneway_check() -> dict:
     def _run():
         try:
             from .web_follow_lists import oneway_check
-            r = oneway_check()
+
+            def _prog(n):
+                with _oneway_lock:
+                    _oneway_job["progress"] = n
+
+            r = oneway_check(on_progress=_prog)
             with _oneway_lock:
                 _oneway_job.update({"running": False, "done": True,
                                     "result": r, "error": ""})
@@ -815,6 +821,7 @@ def follow_oneway_check() -> dict:
 def follow_oneway_status() -> dict:
     with _oneway_lock:
         d = dict(_oneway_job)
+    d["progress"] = _oneway_job.get("progress", 0)
     r = d.get("result")
     if r:
         d["counts"] = {"following": r.get("total_following", 0),

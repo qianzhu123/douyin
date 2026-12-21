@@ -3655,10 +3655,11 @@ function CaptchaRecoveryBar() {
 
 // One-way unfollow check (2026-12-21): SPA-collect following/follower of
 // the logged-in account, show entries present in following but not follower.
-function OneWayCheck() {
-  const [st, setSt] = React.useState('idle');
+function OneWayCheck({ autoStart = false }) {
+  const [st, setSt] = React.useState(autoStart ? 'running' : 'idle');
   const [data, setData] = React.useState(null);
   const [err, setErr] = React.useState('');
+  const [progress, setProgress] = React.useState(0);
   const poll = React.useRef(null);
 
   const start = async () => {
@@ -3669,6 +3670,7 @@ function OneWayCheck() {
       if (!d.ok) { setErr(d.reason || 'fail'); setSt('error'); return; }
       poll.current = setInterval(async () => {
         const sv = await fetch(`${API_BASE}/api/follow/oneway-status`).then((x) => x.json());
+        if (sv.progress != null) setProgress(sv.progress);
         if (sv.done) {
           clearInterval(poll.current);
           if (sv.error) { setErr(sv.error); setSt('error'); }
@@ -3680,12 +3682,26 @@ function OneWayCheck() {
 
   React.useEffect(() => () => poll.current && clearInterval(poll.current), []);
 
+  const startedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (autoStart && !startedRef.current) {
+      startedRef.current = true;
+      start();
+    }
+  }, [autoStart]);
+
   return (
     <div style={{ marginBottom: 12 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button className="secondary" disabled={st === 'running'} onClick={start}>
-          {st === 'running' ? '检测中（逐页收集，需几分钟）…' : '单向取关检测'}
-        </button>
+        {st === 'running' ? (
+          <span style={{ fontSize: 13, color: '#64839d' }}>
+            检测中… 已收集 {progress} 人 (逐页滚动, 需几分钟)
+          </span>
+        ) : (
+          <button className="secondary" onClick={start}>
+            {st === 'done' ? '重新检测' : '单向取关检测'}
+          </button>
+        )}
         {st === 'done' && data?.counts && (
           <span style={{ fontSize: 13, color: '#64839d' }}>
             关注 {data.counts.following} · 单向取关 <b style={{ color: '#d63031' }}>{data.counts.one_way}</b>
