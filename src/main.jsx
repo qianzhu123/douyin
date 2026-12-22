@@ -3718,7 +3718,7 @@ function OneWayCheck({ autoStart = false }) {
                 <strong>{u.nick || '(未取到昵称)'}</strong>
                 <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : '(抖音号未公开)'}</small>
               </div>
-              <button className="secondary" style={{ padding: '4px 10px', whiteSpace: 'nowrap' }} title="加入忽略名单，之后不再检测此人"
+              <button className="secondary" style={{ padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }} title="加入忽略名单，之后不再检测此人"
                 onClick={async () => {
                   await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
