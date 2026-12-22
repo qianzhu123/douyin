@@ -3661,7 +3661,8 @@ function OneWayCheck({ autoStart = false }) {
   const [err, setErr] = React.useState('');
   const [progress, setProgress] = React.useState(0);
   const [igCount, setIgCount] = React.useState(0);
-  const [ignoreList, setIgnoreList] = React.useState(null); // null = collapsed
+  const [ignoreList, setIgnoreList] = React.useState(null);
+  const [igOpen, setIgOpen] = React.useState(false); // collapsed by default
   const poll = React.useRef(null);
 
   const loadIgnore = async () => {
@@ -3758,18 +3759,18 @@ function OneWayCheck({ autoStart = false }) {
       )}
       {igCount > 0 && (
         <div className="notice" style={{ marginTop: 6 }}>
-          {ignoreList == null ? (
-            <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={loadIgnore}>              {'\u5ffd\u7565\u540d\u5355 '}{igCount}{' \u4eba \u2014 \u70b9\u5f00\u67e5\u770b/\u6062\u590d\u68c0\u6d4b'}
+          {!igOpen ? (
+            <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }}
+              onClick={() => { if (ignoreList == null) loadIgnore(); setIgOpen(true); }}>
+              {'\u5ffd\u7565\u540d\u5355 '}{igCount}{' \u4eba \u2014 \u70b9\u5f00\u67e5\u770b/\u6062\u590d\u68c0\u6d4b'}
             </button>
           ) : (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                 <b>{'\u5ffd\u7565\u540d\u5355'}</b>{' '}{igCount}{' \u4eba\uff08\u70b9\u300c\u6062\u590d\u300d\u540e\u4e0b\u6b21\u68c0\u6d4b\u91cd\u65b0\u51fa\u73b0\uff09'}
-                {ignoreList.length > 0 && (
-                  <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => setIgnoreList(null)}>
-                    {'\u6536\u8d77'}
-                  </button>
-                )}
+                <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => setIgOpen(false)}>
+                  {'\u6536\u8d77'}
+                </button>
               </div>
               <div className="lib-list" style={{ maxHeight: 300, overflowY: 'auto' }}>
                 {ignoreList.map((u) => (
