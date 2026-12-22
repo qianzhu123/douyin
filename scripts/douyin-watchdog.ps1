@@ -1,13 +1,62 @@
-# scripts/douyin-watchdog.ps1 - backend + driver health watchdog (2026-12-21).
-# Extends the 2026-12-12 backend watchdog: also detects the recurring
-# playwright driver-death state ("Connection closed while reading from the
-# driver" on /api/liked/account) which self-heals only via backend restart.
-# Scheduled every 5 minutes via schtasks.
+﻿# scripts/douyin-watchdog.ps1 - backend + CDP chrome + driver health watchdog
+# (2026-12-21, extended 2026-12-23). New: the real root cause of the recurring
+# driver-death was the headless CDP chrome (port 9222) being DOWN while the
+# backend was healthy - restart.ps1 never relaunches it, so backend restarts
+# could not fix the "Connection closed while reading from the driver" errors.
+# Now: probe 9222 first, relaunch chrome via start-douyin.ps1's Ensure-CdpChrome
+# equivalent, then do backend/driver checks as before.
 $ErrorActionPreference = "SilentlyContinue"
 $logFile = "D:\code\myweb\douyin\scripts\watchdog.log"
 $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 
 function Log($msg) { "[$stamp] $msg" | Add-Content -Path $logFile -Encoding UTF8 }
+
+# ---- 0. CDP chrome health (2026-12-23) ----
+# The logged-in headless chrome on 9222 is a dependency of liked probing and
+# the downloader. It dies independently of the backend; restart.ps1 does NOT
+# bring it back. Relaunch it directly when /json/version stops answering.
+$CdpUrl = "http://127.0.0.1:9222"
+$CdpAlive = $false
+try {
+    $r = Invoke-WebRequest -UseBasicParsing -Uri "$CdpUrl/json/version" -TimeoutSec 3
+    $CdpAlive = ($r.StatusCode -eq 200)
+} catch {}
+if (-not $CdpAlive) {
+    Log "CDP chrome down on 9222 - relaunching (headless, login profile)"
+    $proj = "D:\code\myweb\douyin"
+    $profile = Join-Path $proj "external\douyin-user-search\douyin_profile"
+    $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+    if (-not (Test-Path -LiteralPath $chrome)) {
+        $chrome = "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+    }
+    # clear stale Singleton locks so a crashed chrome can relaunch
+    if (Test-Path -LiteralPath $profile) {
+        Get-ChildItem -LiteralPath $profile -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like 'Singleton*' } |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    }
+    if (Test-Path -LiteralPath $chrome) {
+        Start-Process -FilePath $chrome -WindowStyle Hidden -ArgumentList @(
+            "--headless=new", "--remote-debugging-port=9222",
+            "--user-data-dir=$profile", "--no-first-run",
+            "--no-default-browser-check", "--disable-gpu",
+            "--disable-features=AutomationControlled",
+            "--window-size=1280,800", "https://www.douyin.com"
+        ) | Out-Null
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline) {
+            try {
+                $r2 = Invoke-WebRequest -UseBasicParsing -Uri "$CdpUrl/json/version" -TimeoutSec 2
+                if ($r2.StatusCode -eq 200) { $CdpAlive = $true; break }
+            } catch {}
+            Start-Sleep -Milliseconds 500
+        }
+        if ($CdpAlive) { Log "CDP chrome relaunched OK on 9222" }
+        else { Log "CDP chrome relaunch FAILED (chrome missing or port blocked)" }
+    } else {
+        Log "chrome.exe not found - cannot relaunch CDP chrome"
+    }
+}
 
 # ---- 1. backend health ----
 $Health = $null
@@ -36,6 +85,7 @@ try {
             $raw = (Get-Content $stateFile -Raw) -replace "\uFEFF", ""
             try { $count = [int]($raw.Trim()) } catch { $count = 0 }
         }
+        Log "debug: raw=[$raw] parsed=$count"
         $count++
         [IO.File]::WriteAllText($stateFile, "$count", (New-Object System.Text.UTF8Encoding($false)))
         Log "driver error detected (consecutive=$count)"

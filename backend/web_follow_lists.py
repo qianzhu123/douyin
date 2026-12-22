@@ -308,6 +308,7 @@ def _template_path():
 def oneway_live(max_count: int = 8000, on_progress=None) -> dict:
     """LIVE zero-device one-way query via captured signed headers.
     Raises RuntimeError with actionable text when the signature expired."""
+    from .config import DATA_DIR
     tpl = json.loads(_template_path().read_text(encoding="utf-8"))
     HDRS = {k: v for k, v in tpl["headers"].items() if v}
     import httpx
@@ -356,8 +357,17 @@ def oneway_live(max_count: int = 8000, on_progress=None) -> dict:
         time.sleep(0.6)
     one_way = [u for u in out.values() if u["sec"] not in ignore]
     ignored = len(out) - len(one_way)
+    # Real total following count (693 from the last full protocol harvest,
+    # 2026-12-22): the live query only returns the one-way subset, so len(out)
+    # is NOT the total. Read the persisted full list as ground truth.
+    try:
+        total_following = len(json.loads(
+            (DATA_DIR / "following_full.json").read_text(encoding="utf-8")))
+    except Exception:
+        total_following = len(out)
     return {"one_way": one_way, "ignored_count": ignored,
-            "total_following": len(out),
+            "total_following": total_following,
+            "oneway_raw": len(out),
             "elapsed_s": round(time.time() - t0)}
 
 

@@ -3702,6 +3702,10 @@ function OneWayCheck({ autoStart = false }) {
 
   React.useEffect(() => () => poll.current && clearInterval(poll.current), []);
 
+  // Load the ignore list on mount so the restore entry is always available,
+  // not just in the session where the user clicked ignore.
+  React.useEffect(() => { loadIgnore(); }, []);
+
   const startedRef = React.useRef(false);
   React.useEffect(() => {
     if (autoStart && !startedRef.current) {
@@ -3724,7 +3728,7 @@ function OneWayCheck({ autoStart = false }) {
         )}
         {st === 'done' && data?.counts && (
           <span style={{ fontSize: 13, color: '#64839d' }}>
-            {'\u5355\u5411\u53d6\u5173'} <b style={{ color: '#d63031' }}>{data.counts.one_way}</b> {'\u4eba\u5f85\u5904\u7406'}
+            {'\u5173\u6ce8'} {data.counts.following} {'\u4eba \u00b7 \u5355\u5411\u53d6\u5173'} <b style={{ color: '#d63031' }}>{data.counts.one_way}</b> {'\u4eba\u5f85\u5904\u7406'}
             {data.ignored_count > 0 && ` \u00b7 \u5df2\u5ffd\u7565 ${data.ignored_count} \u4eba`}
           </span>
         )}
@@ -3752,11 +3756,10 @@ function OneWayCheck({ autoStart = false }) {
           ))}
         </div>
       )}
-      {st === 'done' && igCount > 0 && (
+      {igCount > 0 && (
         <div className="notice" style={{ marginTop: 6 }}>
           {ignoreList == null ? (
-            <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={loadIgnore}>
-              {'\u5ffd\u7565\u540d\u5355 '}{igCount}{' \u4eba \u2014 \u70b9\u5f00\u67e5\u770b/\u6062\u590d\u68c0\u6d4b'}
+            <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={loadIgnore}>              {'\u5ffd\u7565\u540d\u5355 '}{igCount}{' \u4eba \u2014 \u70b9\u5f00\u67e5\u770b/\u6062\u590d\u68c0\u6d4b'}
             </button>
           ) : (
             <>
