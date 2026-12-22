@@ -3661,7 +3661,26 @@ function OneWayCheck({ autoStart = false }) {
   const [err, setErr] = React.useState('');
   const [progress, setProgress] = React.useState(0);
   const [igCount, setIgCount] = React.useState(0);
+  const [ignoreList, setIgnoreList] = React.useState(null); // null = collapsed
   const poll = React.useRef(null);
+
+  const loadIgnore = async () => {
+    try {
+      const d = await fetch(`${API_BASE}/api/follow/oneway-ignore`).then((x) => x.json());
+      const entries = Object.entries(d.ignore || {}).map(([sec, v]) => ({ sec, nick: v.nick || '', ts: v.ts || 0 }));
+      entries.sort((a, b) => b.ts - a.ts);
+      setIgnoreList(entries);
+      setIgCount(entries.length);
+    } catch { /* keep previous state */ }
+  };
+
+  const restoreOne = async (u) => {
+    await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sec_uid: u.sec, nick: u.nick }) });
+    setIgnoreList((prev) => (prev || []).filter((x) => x.sec !== u.sec));
+    setIgCount((n) => Math.max(0, n - 1));
+  };
 
   const start = async () => {
     setSt('running'); setErr('');
@@ -3734,7 +3753,39 @@ function OneWayCheck({ autoStart = false }) {
         </div>
       )}
       {st === 'done' && igCount > 0 && (
-        <div className="notice">忽略名单：{igCount} 人（点「不再检测」加入的人不再出现在结果里；data/oneway_ignore.json 可随时恢复）</div>
+        <div className="notice" style={{ marginTop: 6 }}>
+          {ignoreList == null ? (
+            <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={loadIgnore}>
+              {'\u5ffd\u7565\u540d\u5355 '}{igCount}{' \u4eba \u2014 \u70b9\u5f00\u67e5\u770b/\u6062\u590d\u68c0\u6d4b'}
+            </button>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <b>{'\u5ffd\u7565\u540d\u5355'}</b>{' '}{igCount}{' \u4eba\uff08\u70b9\u300c\u6062\u590d\u300d\u540e\u4e0b\u6b21\u68c0\u6d4b\u91cd\u65b0\u51fa\u73b0\uff09'}
+                {ignoreList.length > 0 && (
+                  <button className="secondary" style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => setIgnoreList(null)}>
+                    {'\u6536\u8d77'}
+                  </button>
+                )}
+              </div>
+              <div className="lib-list" style={{ maxHeight: 300, overflowY: 'auto' }}>
+                {ignoreList.map((u) => (
+                  <div className="candidate-row" key={u.sec}>
+                    <div>
+                      <strong>{u.nick || '(no nick)'}</strong>
+                      <small style={{ fontSize: 11 }}>{u.sec.slice(0, 20)}{'\u2026'}</small>
+                    </div>
+                    <button className="secondary" style={{ padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }}
+                      title="remove from ignore list; next check will re-report this user"
+                      onClick={() => restoreOne(u)}>
+                      {'\u6062\u590d'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
