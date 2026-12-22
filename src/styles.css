@@ -567,13 +567,13 @@ button:disabled {
 }
 
 .candidate-row {
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
-  gap: 16px;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   border: 1px solid #dcecf8;
   border-radius: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   background: #fbfdff;
 }
 
@@ -585,6 +585,9 @@ button:disabled {
   background: #eaf5ff;
 }
 
+.candidate-row > div {
+  min-width: 0;
+}
 .candidate-row span {
   display: block;
   color: #1b6fc2;
@@ -1030,6 +1033,7 @@ button:disabled {
 .lm-room .lm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #64839d; }
 .lm-room .lm-on { color: #1a9c5b; font-weight: 600; }
 .lm-room .lm-off { color: #9aa7b3; }
+.lm-room .lm-unknown { color: #c07f2f; font-weight: 600; }
 .lm-events {
   max-height: 260px; overflow-y: auto; border: 1px solid #e3eef9;
   border-radius: 10px; padding: 6px 0;
@@ -1119,7 +1123,7 @@ button:disabled {
   border-radius: 50%;
 }
 .lib-row {
-  grid-template-columns: 48px minmax(0, 1fr) auto;
+  /* flex 布局下无 grid 列模板；头像位由 img/.avatar-fallback 自身宽度撑起 */
   gap: 20px;
 }
 /* 库行内文字块自身也拉开: 名称与监控状态上下留白
@@ -1636,3 +1640,40 @@ select.liked-filter-input { min-width: 200px; }
 
 /* 用户查询库操作行 */
 .uq-lib-actions { margin-top: 10px; display: flex; gap: 8px; }
+
+/* PK 战况记录面板 (2026-12-12) */
+.pk-records-box { margin-top: 12px; }
+.pk-live-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px; margin: 4px 0;
+  background: rgba(214, 48, 49, 0.08); border-radius: 8px;
+  font-size: 13px;
+}
+.pk-live-tag { color: #d63031; font-weight: 700; white-space: nowrap; }
+.pk-record-head { cursor: pointer; }
+.pk-record-head .pk-toggle { margin-left: auto; color: #7a8494; font-size: 12px; }
+.pk-record-detail {
+  padding: 8px 12px 10px 46px;
+  border-left: 2px solid rgba(122, 132, 148, 0.25);
+  margin: 0 0 6px 20px;
+}
+.pk-army { margin-bottom: 8px; }
+.pk-army-head { font-size: 12px; color: #7a8494; margin-bottom: 2px; }
+.pk-rank-row {
+  display: flex; justify-content: space-between;
+  font-size: 13px; padding: 1px 0;
+}
+.pk-anchor { margin-right: 8px; }
+
+/* PK 记录按主播分组 (2026-12-12) */
+.pk-group { margin-bottom: 8px; }
+.pk-group-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px; margin: 4px 0 2px;
+  background: rgba(122, 132, 148, 0.12); border-radius: 8px;
+  font-size: 13px; cursor: pointer;
+}
+.pk-group-name { font-weight: 700; }
+.pk-group-count { color: #7a8494; font-size: 12px; }
+.pk-group-del { font-size: 12px; padding: 2px 10px; }
+.pk-groups .lm-events { padding-left: 12px; }
