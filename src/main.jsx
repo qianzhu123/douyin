@@ -3705,7 +3705,8 @@ function OneWayCheck({ autoStart = false }) {
         )}
         {st === 'done' && data?.counts && (
           <span style={{ fontSize: 13, color: '#64839d' }}>
-            关注 {data.counts.following} · 单向取关 <b style={{ color: '#d63031' }}>{data.counts.one_way}</b>
+            {'\u5355\u5411\u53d6\u5173'} <b style={{ color: '#d63031' }}>{data.counts.one_way}</b> {'\u4eba\u5f85\u5904\u7406'}
+            {data.ignored_count > 0 && ` \u00b7 \u5df2\u5ffd\u7565 ${data.ignored_count} \u4eba`}
           </span>
         )}
       </div>
