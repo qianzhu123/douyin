@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import ssl
 import time
 from typing import Any
 
@@ -286,7 +288,83 @@ def ignore_toggle(sec_uid: str, nick: str = "") -> dict:
     return {"action": action, "ignore": ig}
 
 
-def oneway_check(max_count: int = 8000, on_progress=None) -> dict[str, Any]:
+# ---- live protocol replay (2026-12-22) ----
+# The captured signed headers stay valid for hours; while valid, the panel
+# can query the server-side filtered one-way list LIVE (zero device). When
+# they expire (sc=10000 repeatedly), the UI asks the user to re-sign on
+# device (scroll the list once).
+
+_TEMPLATE_PATH = None
+
+
+def _template_path():
+    global _TEMPLATE_PATH
+    if _TEMPLATE_PATH is None:
+        from .config import DATA_DIR
+        _TEMPLATE_PATH = DATA_DIR / "follow_lists_template.json"
+    return _TEMPLATE_PATH
+
+
+def oneway_live(max_count: int = 8000, on_progress=None) -> dict:
+    """LIVE zero-device one-way query via captured signed headers.
+    Raises RuntimeError with actionable text when the signature expired."""
+    tpl = json.loads(_template_path().read_text(encoding="utf-8"))
+    HDRS = {k: v for k, v in tpl["headers"].items() if v}
+    import httpx
+    CTX = ssl.create_default_context()
+    CTX.check_hostname = False
+    CTX.verify_mode = ssl.CERT_NONE
+    ignore = _load_ignore()
+
+    url_following = tpl["url_following"]
+    out = {}
+    mt, off = 0, 0
+    t0 = time.time()
+    for page in range(300):
+        u = re.sub(r"relation_filter_type=\d+", "relation_filter_type=2",
+                   url_following)
+        u = re.sub(r"max_time=\d+", f"max_time={mt}", u)
+        u = re.sub(r"offset=\d+", f"offset={off}", u)
+        try:
+            rr = httpx.get(u, headers=HDRS, timeout=15, verify=False)
+            d = rr.json()
+        except Exception as e:
+            raise RuntimeError(f"协议请求失败: {str(e)[:80]}")
+        sc = d.get("status_code")
+        if sc == 10000:
+            raise RuntimeError(
+                "签名头已过期 — 请真机授权后滚一遍关注列表刷新 (一键流程)")
+        if sc != 0:
+            raise RuntimeError(f"协议查询失败 sc={sc}")
+        items = d.get("followings") or []
+        for uu in items:
+            sec = uu.get("sec_uid") or ""
+            if not sec or sec in out:
+                continue
+            out[sec] = {"sec": sec, "nick": uu.get("nickname") or "",
+                        "douyin_id": uu.get("unique_id") or ""}
+        if on_progress:
+            try:
+                on_progress(len(out))
+            except Exception:
+                pass
+        if not items or not d.get("has_more"):
+            break
+        if d.get("min_time"):
+            mt = d.get("min_time")
+        off += len(items)
+        time.sleep(0.6)
+    one_way = [u for u in out.values() if u["sec"] not in ignore]
+    ignored = len(out) - len(one_way)
+    return {"one_way": one_way, "ignored_count": ignored,
+            "total_following": len(out),
+            "elapsed_s": round(time.time() - t0)}
+
+
+def oneway_check(max_count: int = 8000, on_progress=None) -> dict:
+    """Entry: live protocol replay if headers valid, else raise with the
+    re-sign guidance."""
+    return oneway_live(max_count, on_progress)
     """Blocking entry: badge-based one-way unfollow scan (precise). Entries
     carry douyin_id via legacy enrichment. Users on the ignore list
     (long-term one-way follows) are excluded from the one-way results."""
