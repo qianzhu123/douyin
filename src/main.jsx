@@ -3714,14 +3714,11 @@ function OneWayCheck({ autoStart = false }) {
         <div className="lib-list" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
           {data.one_way.map((u) => (
             <div className="candidate-row" key={u.sec}>
-              <div className="uq-avatar-blank" style={{ width: 40, height: 40 }}>
-                {(u.nick || '?').slice(0, 1)}
-              </div>
               <div>
                 <strong>{u.nick || '(未取到昵称)'}</strong>
                 <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : '(抖音号未公开)'}</small>
               </div>
-              <button className="secondary icon-button" title="加入忽略名单，之后不再检测此人"
+              <button className="secondary" style={{ padding: '4px 10px', whiteSpace: 'nowrap' }} title="加入忽略名单，之后不再检测此人"
                 onClick={async () => {
                   await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
