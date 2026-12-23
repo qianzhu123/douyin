@@ -3668,7 +3668,7 @@ function OneWayCheck({ autoStart = false }) {
   const loadIgnore = async () => {
     try {
       const d = await fetch(`${API_BASE}/api/follow/oneway-ignore`).then((x) => x.json());
-      const entries = Object.entries(d.ignore || {}).map(([sec, v]) => ({ sec, nick: v.nick || '', ts: v.ts || 0 }));
+      const entries = Object.entries(d.ignore || {}).map(([sec, v]) => ({ sec, nick: v.nick || '', douyin_id: v.douyin_id || '', ts: v.ts || 0 }));
       entries.sort((a, b) => b.ts - a.ts);
       setIgnoreList(entries);
       setIgCount(entries.length);
@@ -3747,7 +3747,7 @@ function OneWayCheck({ autoStart = false }) {
                 onClick={async () => {
                   await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sec_uid: u.sec, nick: u.nick || '' }) });
+                    body: JSON.stringify({ sec_uid: u.sec, nick: u.nick || '', douyin_id: u.douyin_id || '' }) });
                   setData((prev) => ({ ...prev, one_way: prev.one_way.filter((x) => x.sec !== u.sec) }));
                   setIgCount((n) => n + 1);
                 }}>
@@ -3777,7 +3777,7 @@ function OneWayCheck({ autoStart = false }) {
                   <div className="candidate-row" key={u.sec}>
                     <div>
                       <strong>{u.nick || '(no nick)'}</strong>
-                      <small style={{ fontSize: 11 }}>{u.sec.slice(0, 20)}{'\u2026'}</small>
+                      <small style={{ fontSize: 11 }}>{u.douyin_id ? `\u6296\u97f3\u53f7\uff1a${u.douyin_id}` : '\u6296\u97f3\u53f7\u672a\u516c\u5f00'}</small>
                     </div>
                     <button className="secondary" style={{ padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }}
                       title="remove from ignore list; next check will re-report this user"

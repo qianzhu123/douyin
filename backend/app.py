@@ -823,15 +823,28 @@ def follow_oneway_ignore(payload: dict) -> dict:
     from .web_follow_lists import ignore_toggle
     sec = str((payload or {}).get("sec_uid") or "").strip()
     nick = str((payload or {}).get("nick") or "").strip()
+    did = str((payload or {}).get("douyin_id") or "").strip()
     if not sec:
         raise HTTPException(status_code=400, detail="sec_uid required")
-    return ignore_toggle(sec, nick)
+    return ignore_toggle(sec, nick, douyin_id=did)
 
 
 @app.get("/api/follow/oneway-ignore")
 def follow_oneway_ignore_list() -> dict:
     from .web_follow_lists import _load_ignore
-    return {"ignore": _load_ignore()}
+    ig = _load_ignore()
+    # enrich legacy entries with douyin_id from the full following snapshot
+    try:
+        import json as _json
+        p = Path(__file__).resolve().parent.parent / "data" / "following_full.json"
+        m = {u["sec_uid"]: u for u in _json.loads(p.read_text(encoding="utf-8"))}
+        for k, v in ig.items():
+            u = m.get(k)
+            if u and not v.get("douyin_id"):
+                v["douyin_id"] = u.get("unique_id") or ""
+    except Exception:
+        pass
+    return {"ignore": ig}
 
 
 @app.get("/api/follow/oneway-status")

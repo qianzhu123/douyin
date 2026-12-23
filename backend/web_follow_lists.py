@@ -273,7 +273,7 @@ def _load_ignore() -> dict:
         return {}
 
 
-def ignore_toggle(sec_uid: str, nick: str = "") -> dict:
+def ignore_toggle(sec_uid: str, nick: str = "", douyin_id: str = "") -> dict:
     """Add/remove a user from the one-way ignore list (2026-12-21): users
     with long-term one-way follows that should not be re-reported."""
     ig = _load_ignore()
@@ -282,6 +282,8 @@ def ignore_toggle(sec_uid: str, nick: str = "") -> dict:
         action = "removed"
     else:
         ig[sec_uid] = {"nick": nick or "", "ts": int(time.time())}
+        if douyin_id:
+            ig[sec_uid]["douyin_id"] = douyin_id
         action = "added"
     _ignore_path().write_text(json.dumps(ig, ensure_ascii=False, indent=1),
                               encoding="utf-8")
