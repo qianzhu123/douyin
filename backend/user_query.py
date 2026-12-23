@@ -710,9 +710,23 @@ def query_user(raw_text: str) -> dict:
         if not uid:
             uid = resolve_uid(sec, token)
         if not uid:
+            # 2026-12-24: identity is already resolved (sec_seen); return the
+            # limited-success card instead of the stale signer-offline
+            # dead-end. Numeric-uid data (pay_grade/fandoms) stays
+            # unavailable until an alias/signed path yields the uid.
+            ident = _legacy_resolve(sec_seen)
+            if ident:
+                return {"ok": True, "input": raw_text,
+                        "user": {"sec_uid": ident["sec_uid"],
+                                 "nickname": ident["nickname"],
+                                 "avatar": ident["avatar"],
+                                 "unique_id": ident["unique_id"],
+                                 "limited": "数字 uid 未解析 — 消费等级与粉丝团需数字 uid；可改用「分享链接」或稍后重试 (SPA 搜索可用时自动补全)"},
+                        "clubs": [], "query_lib_membership": [],
+                        "errors": [], "queried_at": int(time.time())}
             return {"ok": False, "input": raw_text,
-                    "reason": "解析 uid 失败 — 签名设备离线 (真机抖音进程未运行且授权旗标过期)。"
-                            "请发「授权真机调试」后重试，或改用纯数字 uid 直查", "user": None,
+                    "reason": "解析 uid 失败 — 签名设备离线且身份解析不可用。"
+                            "可改用「分享链接」或纯数字 uid 直查", "user": None,
                     "clubs": [], "errors": []}
     else:
         uid = parsed["value"]
