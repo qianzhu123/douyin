@@ -429,5 +429,57 @@ def login_state(with_profile: bool = True) -> dict:
                 pass
         else:
             out["error"] = msg[:120]
+
+    # 2026-12-23: driver-independent fallback (0xc0000142 popup loop breaker).
+    # When the playwright node driver is dead, spawning a fresh driver per
+    # probe is what reproduces the desktop-heap popup every 5min. Cookie
+    # login-state needs NO driver: raw CDP over websocket (Network.
+    # getAllCookies is browser-level, no tab needed). Nickname/avatar stay
+    # empty on this path - the panel shows login state, that is enough.
+    if out.get("error") or not out.get("logged_in"):
+        ws_state = _cdp_cookie_login_state()
+        if ws_state is not None:
+            out.update({"logged_in": ws_state, "error": "",
+                        "nickname": out.get("nickname") or "",
+                        "avatar": out.get("avatar") or ""})
+
     _state_cache.update({"ts": time.time(), "data": dict(out)})
     return out
+
+
+def _cdp_cookie_login_state() -> bool | None:
+    """Login state via raw CDP websocket (zero playwright driver).
+
+    Returns True/False on success, None when CDP itself is unreachable
+    (caller keeps its existing result then)."""
+    try:
+        import urllib.request as _u
+
+        targets = json.loads(_u.urlopen(f"{CDP}/json", timeout=5).read())
+        browser_ws = next((t["webSocketDebuggerUrl"] for t in targets
+                           if t.get("type") == "browser"), None)
+        if not browser_ws:
+            # chrome 159+: /json lists page targets; ask /json/version
+            ver = json.loads(_u.urlopen(f"{CDP}/json/version", timeout=5).read())
+            browser_ws = ver.get("webSocketDebuggerUrl")
+        if not browser_ws:
+            return None
+        from websocket import create_connection
+        ws = create_connection(browser_ws, timeout=8)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Network.getAllCookies"}))
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                m = json.loads(ws.recv())
+                if m.get("id") == 1:
+                    cks = m.get("result", {}).get("cookies") or []
+                    return any(c.get("name") in ("sessionid", "sid_tt")
+                               and c.get("value") for c in cks)
+            return None
+        finally:
+            try:
+                ws.close()
+            except Exception:
+                pass
+    except Exception:
+        return None
