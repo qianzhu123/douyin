@@ -713,7 +713,27 @@ def query_user(raw_text: str) -> dict:
             pg0 = pay_grade_of(uid)
             if pg0 and pg0.get("sec_uid"):
                 sec_seen = pg0["sec_uid"]
+            if not sec_seen:
+                # 2026-12-23: digit input may still be a douyin_id; try the
+                # zero-device legacy reverse resolve BEFORE any error path
+                ident0 = _legacy_resolve_by_id(uid)
+                if ident0:
+                    sec_seen = ident0["sec_uid"]
+                    _alias_store(uid, sec_seen, "",
+                                 ident0.get("nickname") or "")
         except Exception as exc:
+            # 2026-12-23: signer down (device frida gone) also lands here -
+            # that must NOT block identity resolution. Try zero-device too.
+            ident0 = _legacy_resolve_by_id(uid)
+            if ident0:
+                sec_seen = ident0["sec_uid"]
+                try:
+                    _alias_store(uid, sec_seen, "",
+                                 ident0.get("nickname") or "")
+                except Exception:
+                    pass
+            if not sec_seen:
+                raise
             _PG_FAILED.add(uid)  # unidbg dead for this uid - don't retry below
             if "20001" in str(exc):
                 # 20001 = 按 uid 查无此人 → 输入多半是抖音号/short_id 而非 uid,
