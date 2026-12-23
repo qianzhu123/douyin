@@ -836,7 +836,8 @@ def follow_oneway_ignore_list() -> dict:
     # enrich legacy entries with douyin_id from the full following snapshot
     try:
         import json as _json
-        p = Path(__file__).resolve().parent.parent / "data" / "following_full.json"
+        from pathlib import Path as _P
+        p = _P(__file__).resolve().parent.parent / "data" / "following_full.json"
         m = {u["sec_uid"]: u for u in _json.loads(p.read_text(encoding="utf-8"))}
         for k, v in ig.items():
             u = m.get(k)
