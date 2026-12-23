@@ -646,9 +646,19 @@ def query_user(raw_text: str) -> dict:
         uid = resolve_uid(parsed["value"], token)
         if not uid:
             # zero-device identity fallback: legacy API shows who this is,
-            # but numeric-uid data (pay_grade/fandoms) stays unavailable
-            ident = _legacy_resolve(parsed["value"])
+            # but numeric-uid data (pay_grade/fandoms) stays unavailable.
+            # 2026-12-24: use sec_seen (the resolved sec), NOT parsed.value -
+            # for a douyin_id input parsed.value is the ID itself, and
+            # _legacy_resolve expects a sec_uid (YUCY0723 case: correct
+            # sec was already found, calling with the id returned None and
+            # produced the stale dead-end error).
+            ident = _legacy_resolve(sec_seen or parsed["value"])
             if ident:
+                try:
+                    _alias_store(parsed["value"], ident["sec_uid"], "",
+                                 ident.get("nickname") or "")
+                except Exception:
+                    pass
                 return {"ok": True, "input": raw_text,
                         "user": {"sec_uid": ident["sec_uid"],
                                  "nickname": ident["nickname"],
