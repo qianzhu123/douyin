@@ -367,6 +367,42 @@ def _legacy_resolve(sec_uid: str) -> dict | None:
         return None
 
 
+def _legacy_resolve_by_id(douyin_id: str) -> dict | None:
+    """Reverse direction zero-device resolve: douyin_id -> sec_uid.
+    2026-12-23 verified: the same legacy /user/info/ endpoint accepts
+    unique_id= and returns the full card (no signature, no device).
+    This is the stable fallback that makes douyin_id queries work even
+    when v2 search / SPA tab / oracle are all unavailable."""
+    if not douyin_id:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            "https://www.iesdouyin.com/web/api/v2/user/info/",
+            params={"unique_id": douyin_id},
+            headers={"User-Agent": _LEGACY_UA}, timeout=10,
+            follow_redirects=True, verify=False)
+        if r.status_code != 200:
+            return None
+        body = r.text.lstrip()
+        if not body.startswith("{"):
+            return None
+        d = json.loads(body)
+        if d.get("status_code") != 0:
+            return None
+        u = d.get("user_info") or {}
+        if not u.get("sec_uid"):
+            return None
+        av = (u.get("avatar_medium") or u.get("avatar_thumb") or {})
+        av_urls = av.get("url_list") or []
+        return {"sec_uid": u.get("sec_uid"),
+                "unique_id": u.get("unique_id") or douyin_id,
+                "nickname": u.get("nickname") or "",
+                "avatar": av_urls[0] if av_urls else ""}
+    except Exception:
+        return None
+
+
 # ---- 三段查询 ----
 
 def pay_grade_token_only(uid: str) -> dict | None:
@@ -637,6 +673,17 @@ def query_user(raw_text: str) -> dict:
             sec = _resolve_via_name_search(parsed["value"])
             if not sec:
                 sec = resolve_douyin_id(parsed["value"])
+            if not sec:
+                # 2026-12-23: zero-device legacy reverse resolve (unique_id=
+                # param, no signature) - stable when v2/SPA/oracle all dead
+                ident = _legacy_resolve_by_id(parsed["value"])
+                if ident:
+                    sec = ident["sec_uid"]
+                    try:
+                        _alias_store(parsed["value"], ident["sec_uid"], "",
+                                     ident.get("nickname") or "")
+                    except Exception:
+                        pass
         if not sec:
             if parsed["value"].isdigit():
                 reason = ("抖音号未匹配到用户 — 确认号码无误 (数字抖音号偶发限频, 可重试), "
@@ -675,6 +722,16 @@ def query_user(raw_text: str) -> dict:
                 sec_fb = _resolve_via_name_search(uid)
                 if not sec_fb:
                     sec_fb = resolve_douyin_id(uid)
+                if not sec_fb:
+                    # 2026-12-23: zero-device legacy reverse resolve
+                    ident_fb = _legacy_resolve_by_id(uid)
+                    if ident_fb:
+                        sec_fb = ident_fb["sec_uid"]
+                        try:
+                            _alias_store(uid, sec_fb, "",
+                                         ident_fb.get("nickname") or "")
+                        except Exception:
+                            pass
                 if sec_fb:
                     sec_seen = sec_fb
                     # alias cache may already carry the numeric uid (SPA
