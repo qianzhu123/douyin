@@ -430,7 +430,8 @@ def pay_grade_token_only(uid: str) -> dict | None:
             "pay_level": pg.get("level"),
             "total_diamond": pg.get("total_diamond_count"),
             "grade_min": pg.get("this_grade_min_diamond"),
-            "grade_max": pg.get("this_grade_max_diamond")}
+            "grade_max": pg.get("this_grade_max_diamond"),
+            "in_rebirth": pg.get("in_rebirth")}
 
 
 def pay_grade_of(uid: str) -> dict | None:
