@@ -1221,7 +1221,7 @@ function QueryLibModal({ onClose }) {
           <input className="lm-add-input" value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') checkAndAdd(); }}
-            placeholder="\u6296\u97f3\u53f7 / \u4e3b\u9875\u94fe\u63a5 / \u5206\u4eab\u53e3\u4ee4 / sec_uid"
+            placeholder="\u540d\u79f0 / \u94fe\u63a5 / \u77ed\u94fe / \u6296\u97f3\u53f7 / sec_uid"
             disabled={checkBusy}
           />
           <button className="secondary" onClick={checkAndAdd} disabled={checkBusy || !input.trim()}>
@@ -1232,9 +1232,9 @@ function QueryLibModal({ onClose }) {
         {entries.length > 0 && (
           <div className="lib-list">
             {entries.map((e) => (
-              <div className="candidate-row" key={e.sec_uid}>
+              <div className="candidate-row lib-row" key={e.sec_uid}>
                 {e.avatar_url ? <img src={e.avatar_url} alt="" /> : (
-                  <div className="uq-avatar-blank" style={{ width: 40, height: 40 }}>
+                  <div className="uq-avatar-blank" style={{ width: 48, height: 48 }}>
                     {(e.nickname || e.label || '?').slice(0, 1)}
                   </div>
                 )}
