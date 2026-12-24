@@ -1277,19 +1277,7 @@ function LiveMonitorPanel({ embedded }) {
     } catch (e) { setErr(e.message); }
   };
 
-  // 行内切换红包/福袋监听 (2026-12-11: 有些房间只想看人数)
-  const toggleRoomRedpacket = async (room) => {
-    if (!room.sec_uid) return;
-    try {
-      await fetch(`${API_BASE}/api/live-monitor/toggle-redpacket`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sec_uid: room.sec_uid, redpacket: room.redpacket === false }),
-      });
-      await loadStatus();
-    } catch (e) { setErr(e.message); }
-  };
-
-  // 行内移除 (2026-11-08 用户诉求: 不必开主播库就能摘单个目标)
+// 行内移除 (2026-11-08 用户诉求: 不必开主播库就能摘单个目标)
   const removeRoom = async (room) => {
     if (!room.sec_uid) return;
     setRemovingUid(room.sec_uid);
@@ -1316,7 +1304,6 @@ function LiveMonitorPanel({ embedded }) {
           {running
             ? `监控中 · ${rooms.length} 目标 · 间隔 ${status.interval}s`
             : '空闲 · 从主播库加入主播后自动开始轮询（零浏览器直连）'}
-          {rpStatus && rpStatus.count > 0 && ` · 💰红包监听 ${rpStatus.count} 房`}
         </span>
         <span className="lm-spacer" />
         {events.length > 0 && (
@@ -1348,10 +1335,6 @@ function LiveMonitorPanel({ embedded }) {
               <span className="lm-title" title={r.title}>{r.title || '—'}</span>
               <span>{fmtT(r.last_tick)}</span>
               <span className="lm-room-ops">
-                <button className="secondary lm-remove-btn" onClick={() => toggleRoomRedpacket(r)}
-                  title={r.redpacket === false ? '红包/福袋监听已关, 点击开启' : '关闭该房间的红包/福袋监听'}>
-                  {r.redpacket === false ? '💰已关' : '💰开'}
-                </button>
                 <button className="secondary lm-remove-btn" onClick={() => removeRoom(r)}
                   disabled={removingUid === r.sec_uid} title="移出监控 (其余目标继续)">
                   {removingUid === r.sec_uid ? '移出中…' : '移出'}

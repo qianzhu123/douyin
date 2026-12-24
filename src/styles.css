@@ -1123,8 +1123,18 @@ button:disabled {
   border-radius: 50%;
 }
 .lib-row {
-  /* flex 布局下无 grid 列模板；头像位由 img/.avatar-fallback 自身宽度撑起 */
-  gap: 20px;
+  /* 2026-12-24: restore pre-98a7e6e visual rhythm. .candidate-row went flex
+     with justify-content:space-between (for the oneway rows where the
+     button must hug the right edge); lib rows have .lib-actions and must
+     NOT stretch - avatar/name gap blew up because of the inherited
+     space-between. Keep left-packed flow + normal gap. */
+  justify-content: flex-start;
+  gap: 16px;
+}
+.lib-row img,
+.lib-row .avatar-fallback {
+  width: 48px;
+  height: 48px;
 }
 /* 库行内文字块自身也拉开: 名称与监控状态上下留白
    ⚠️ 必须 :not(.lib-actions) — 否则 grid 覆盖 .lib-actions 的 flex, 按钮竖排 (2026-11-09) */
@@ -1141,6 +1151,9 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 6px;
+  /* 2026-12-24: with .candidate-row's space-between removed for lib rows,
+     push the action buttons right explicitly */
+  margin-left: auto;
 }
 .lib-actions .icon-button {
   display: inline-flex;
