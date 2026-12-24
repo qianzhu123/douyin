@@ -1056,6 +1056,7 @@ function UserQueryPanel() {
             </div>
             <div className="uq-pay">
               {u.pay_level != null ? `当前消费等级 Lv.${u.pay_level}` : '消费等级 未公开'}
+              {u.in_rebirth ? '\u00b7 \u5df2\u91cd\u751f\uff08\u539f\u59cb\u7b49\u7ea7\u4e0d\u5c55\u793a\uff09' : ''}
               {u.pay_level != null && u.grade_min != null && (
                 <span className="uq-cash">
                   {' '}（约 {formatCash(u.grade_min)}
@@ -1127,7 +1128,7 @@ function UserQueryPanel() {
           ))}
         </div>
       )}
-      {u && clubs.length === 0 && !busy && <div className="notice">该用户未加入任何粉丝团（或粉丝团数据不可见）</div>}
+      {u && clubs.length === 0 && !busy && !(result?.query_lib_membership || []).some((e) => e.joined === true) && <div className="notice">\u8be5\u67e5\u8be2\u4ec5\u8986\u76d6\u5171\u4eab\u51ed\u8bc1\u53ef\u89c1\u7684\u5708\u5b50\u4e0e\u67e5\u8be2\u5e93\u4e3b\u64ad\uff1b\u5176\u4f59\u5708\u5b50\u6682\u65e0\u96f6\u8bbe\u5907\u67e5\u8be2\u901a\u8def</div>}
       {result?.errors?.length > 0 && (
         <div className="notice">部分数据缺失：{result.errors.join('；')}</div>
       )}

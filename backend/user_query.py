@@ -465,6 +465,10 @@ def pay_grade_of(uid: str) -> dict | None:
         "grade_min": pg.get("this_grade_min_diamond"),
         "grade_max": pg.get("this_grade_max_diamond"),
         "next_diamond": pg.get("next_diamond"),
+        # 2026-12-24: level-rebirth support. douyin resets the level via
+        # '重生' (in_rebirth=True); the ORIGINAL level is not in the API
+        # response (server-side only), so we can only flag it happened.
+        "in_rebirth": pg.get("in_rebirth"),
     }
 
 
