@@ -1096,18 +1096,39 @@ def _uid_cache_lock():
 def _resolve_anchor_uid(label: str, sec_uid: str, cache: dict) -> str | None:
     """Query-lib anchor label -> numeric uid. Persisted cache in
     data/lib_anchor_uids.json; on miss, resolve once via oracle
-    (sec_uid -> uid, signed webcast call) and persist."""
+    (sec_uid -> uid, signed webcast call) and persist.
+    2026-12-24: added a zero-device fallback chain before the signed
+    oracle: alias cache by sec -> shared-chrome SPA pair (sec2uid_spa).
+    The oracle path stays last (needs device frida)."""
     key = sec_uid or label
     hit = cache.get(key)
     if hit:
         return hit
     uid = None
-    try:
-        from .oracle_reads import resolve_uid_oracle
-        if sec_uid:
+    # 1) alias cache: any past query may carry sec->uid
+    if sec_uid and not uid:
+        try:
+            _ac = _load_json_file(_id_alias_cache_path(), {})
+            for _v in _ac.values():
+                if _v.get("sec_uid") == sec_uid and _v.get("uid"):
+                    uid = str(_v["uid"])
+                    break
+        except Exception:
+            pass
+    # 2) shared-chrome SPA (zero driver/device/signature, ~6s)
+    if sec_uid and not uid:
+        try:
+            from .sec2uid_spa import sec_to_uid_spa
+            uid = sec_to_uid_spa(sec_uid)
+        except Exception:
+            uid = None
+    # 3) signed oracle (device-dependent, last resort)
+    if sec_uid and not uid:
+        try:
+            from .oracle_reads import resolve_uid_oracle
             uid = resolve_uid_oracle(sec_uid)
-    except Exception:
-        uid = None
+        except Exception:
+            uid = None
     if uid:
         with _uid_cache_lock():
             cache[key] = uid

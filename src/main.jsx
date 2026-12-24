@@ -1165,6 +1165,37 @@ function QueryLibModal({ onClose }) {
   }, []);
   React.useEffect(() => { load(); }, [load]);
 
+  const [input, setInput] = React.useState('');
+  const [checkBusy, setCheckBusy] = React.useState(false);
+  const [checkMsg, setCheckMsg] = React.useState('');
+
+  // 2026-12-24: add-by-input with automatic circle detection. Anchors
+  // without a (new-system) circle are refused with the reason.
+  async function checkAndAdd() {
+    const kw = input.trim();
+    if (!kw || checkBusy) return;
+    setCheckBusy(true); setErr(''); setCheckMsg('');
+    try {
+      const r = await fetch(`${API_BASE}/api/query-lib/check-add`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: kw }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        const msg = typeof d.detail === 'string' ? d.detail : (d.detail?.error || 'check failed');
+        throw new Error(msg);
+      }
+      if (d.added) {
+        setInput('');
+        setCheckMsg(`\u5df2\u52a0\u5165\uff1a\${d.entry?.label || d.entry?.nickname || d.entry?.sec_uid?.slice(0, 16)}`);
+        await load();
+      } else {
+        setCheckMsg(d.reason || 'not added');
+      }
+    } catch (e) { setErr(e.message); }
+    finally { setCheckBusy(false); }
+  }
+
   async function removeEntry(sec) {
     setBusySec(sec); setErr('');
     try {
@@ -1186,6 +1217,18 @@ function QueryLibModal({ onClose }) {
           <button className="secondary" onClick={onClose}>关闭</button>
         </div>
         {err && <div className="notice">{err}</div>}
+        <div className="lm-add-row" style={{ marginBottom: 10 }}>
+          <input className="lm-add-input" value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') checkAndAdd(); }}
+            placeholder="\u6296\u97f3\u53f7 / \u4e3b\u9875\u94fe\u63a5 / \u5206\u4eab\u53e3\u4ee4 / sec_uid"
+            disabled={checkBusy}
+          />
+          <button className="secondary" onClick={checkAndAdd} disabled={checkBusy || !input.trim()}>
+            {checkBusy ? '\u68c0\u6d4b\u4e2d\u2026' : '\u68c0\u6d4b\u5e76\u52a0\u5165'}
+          </button>
+        </div>
+        {checkMsg && <div className="notice">{checkMsg}</div>}
         {entries.length > 0 && (
           <div className="lib-list">
             {entries.map((e) => (

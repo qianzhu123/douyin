@@ -578,6 +578,92 @@ def query_lib_list() -> dict:
     return {"entries": [e.model_dump() for e in load_query_lib()]}
 
 
+@app.post("/api/query-lib/check-add")
+def query_lib_check_add(payload: dict) -> dict:
+    """2026-12-24 (user spec): adding a streamer to the query lib must
+    auto-detect whether the anchor has a (new-system) circle at all.
+    Flow: resolve input (douyin id / link / sec) -> anchor uid -> calendar
+    oracle fandom_id. Only anchors WITH a fandom are added; anchors without
+    (old-style fan clubs / none) are reported and NOT added."""
+    from .user_query import (_legacy_resolve_by_id, _legacy_resolve,
+                             _alias_lookup, _resolve_anchor_uid,
+                             _fandom_id_of_anchor, _pick_live_token)
+    import httpx as _httpx
+    import re as _re
+
+    raw = str((payload or {}).get("input") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="input required")
+
+    # --- resolve to sec_uid (reuse the same chain as user-query) ---
+    sec = None
+    label = ""
+    unique_id = ""
+    m = _re.search(r"(MS4w[A-Za-z0-9_-]{20,})", raw)
+    if m:
+        sec = m.group(1)
+    if not sec:
+        ident = _legacy_resolve_by_id(raw)
+        if ident:
+            sec = ident["sec_uid"]
+            label = ident.get("nickname") or ""
+            unique_id = ident.get("unique_id") or ""
+    if not sec:
+        alias = _alias_lookup(raw)
+        if alias:
+            sec = alias.get("sec_uid") or None
+            label = alias.get("nickname") or ""
+            unique_id = raw if raw == alias.get("uid") else ""
+    if not sec:
+        # share-link 302 resolve
+        try:
+            resp = _httpx.get(raw, follow_redirects=False, timeout=8)
+            loc = resp.headers.get("location", "")
+            m2 = _re.search(r"(MS4w[A-Za-z0-9_-]{20,})", loc)
+            if m2:
+                sec = m2.group(1)
+        except Exception:
+            pass
+    if not sec:
+        raise HTTPException(status_code=404,
+                            detail="无法解析输入为 sec_uid（抖音号不存在或已失效）")
+
+    # --- anchor uid + circle detection ---
+    token = _pick_live_token()
+    lib = load_query_lib()
+    if any(e.sec_uid == sec for e in lib):
+        return {"added": False, "reason": "已在查询库",
+                "entry": next(e.model_dump() for e in lib if e.sec_uid == sec)}
+    import json as _json
+    from pathlib import Path as _P
+    _uc_path = _P(__file__).resolve().parent.parent / "data" / "lib_anchor_uids.json"
+    uid_cache = _json.loads(_uc_path.read_text(encoding="utf-8")) if _uc_path.exists() else {}
+    auid = _resolve_anchor_uid(label or unique_id or raw, sec, uid_cache)
+    if not auid:
+        raise HTTPException(status_code=502,
+                            detail="anchor uid 解析失败（零设备通路暂不可用），稍后重试")
+    fid = _fandom_id_of_anchor(auid, token)
+    if not fid:
+        return {"added": False, "reason": "该主播没有开通（新版）圈子 — 不加入",
+                "has_circle": False, "anchor_uid": auid}
+
+    # --- add ---
+    # enrich card via legacy for display fields
+    card = _legacy_resolve(sec) or {}
+    entry = QueryLibEntry(
+        sec_uid=sec,
+        label=label or card.get("nickname") or unique_id or raw,
+        nickname=card.get("nickname") or label or "",
+        unique_id=unique_id or card.get("unique_id") or "",
+        avatar_url=card.get("avatar") or "",
+    )
+    entries = load_query_lib()
+    entries.append(entry)
+    save_query_lib(entries)
+    return {"added": True, "has_circle": True, "fandom_id": fid,
+            "anchor_uid": auid, "entry": entry.model_dump()}
+
+
 @app.post("/api/query-lib/toggle")
 def query_lib_toggle(payload: QueryLibToggleRequest) -> dict:
     """加/移出查询专属库: 在库即移出, 不在即加入 (需带 entry 全量字段)。"""
