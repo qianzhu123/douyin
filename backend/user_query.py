@@ -708,6 +708,15 @@ def query_user(raw_text: str) -> dict:
         # alias hit carries the uid from the past success - zero resolution
         uid = (alias or {}).get("uid") or ""
         if not uid:
+            # 2026-12-24: the parse-time alias lookup may have missed (this
+            # run stored a new entry); re-scan the cache by sec_uid - a past
+            # full resolve of ANY input form may carry the numeric uid.
+            _ac = _load_json_file(_id_alias_cache_path(), {})
+            for _v in _ac.values():
+                if _v.get("sec_uid") == sec and _v.get("uid"):
+                    uid = str(_v["uid"])
+                    break
+        if not uid:
             uid = resolve_uid(sec, token)
         if not uid:
             # 2026-12-24: identity is already resolved (sec_seen); return the
