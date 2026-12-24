@@ -719,6 +719,22 @@ def query_user(raw_text: str) -> dict:
         if not uid:
             uid = resolve_uid(sec, token)
         if not uid:
+            # 2026-12-24: zero-device SPA fallback - the shared chrome opens
+            # the profile page and pairs sec_uid/uid from the XHR payload.
+            # ~6s; result is cached by the caller below so once per user.
+            try:
+                from .sec2uid_spa import sec_to_uid_spa
+                spa_uid = sec_to_uid_spa(sec)
+                if spa_uid:
+                    uid = spa_uid
+                    try:
+                        _alias_store(parsed["value"], sec, uid,
+                                     (alias or {}).get("nickname") or "")
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        if not uid:
             # 2026-12-24: identity is already resolved (sec_seen); return the
             # limited-success card instead of the stale signer-offline
             # dead-end. Numeric-uid data (pay_grade/fandoms) stays
