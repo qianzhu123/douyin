@@ -1119,7 +1119,7 @@ function UserQueryPanel() {
           ))}
         </div>
       )}
-      {u && clubs.length === 0 && !busy && !(result?.query_lib_membership || []).some((e) => e.joined === true) && <div className="notice">\u8be5\u67e5\u8be2\u4ec5\u8986\u76d6\u5171\u4eab\u51ed\u8bc1\u53ef\u89c1\u7684\u5708\u5b50\u4e0e\u67e5\u8be2\u5e93\u4e3b\u64ad\uff1b\u5176\u4f59\u5708\u5b50\u6682\u65e0\u96f6\u8bbe\u5907\u67e5\u8be2\u901a\u8def</div>}
+      {u && clubs.length === 0 && !busy && !(result?.query_lib_membership || []).some((e) => e.joined === true) && <div className="notice">该查询仅覆盖共享凭证可见的圈子与查询库主播；其余圈子暂无零设备查询通路</div>}
       {result?.errors?.length > 0 && (
         <div className="notice">部分数据缺失：{result.errors.join('；')}</div>
       )}
