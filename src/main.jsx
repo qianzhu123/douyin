@@ -1177,7 +1177,7 @@ function QueryLibModal({ onClose }) {
     if (!kw || checkBusy) return;
     setCheckBusy(true); setErr(''); setCheckMsg('');
     try {
-      const r = await fetch(`\${API_BASE}/api/query-lib/search-candidates`, {
+      const r = await fetch(`${API_BASE}/api/query-lib/search-candidates`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ input: kw }),
       });
@@ -1195,7 +1195,7 @@ function QueryLibModal({ onClose }) {
   async function addToLib(c) {
     setBusySec(c.sec_uid); setErr('');
     try {
-      const r = await fetch(`\${API_BASE}/api/query-lib/check-add`, {
+      const r = await fetch(`${API_BASE}/api/query-lib/check-add`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ input: c.sec_uid }),
       });
@@ -1256,7 +1256,7 @@ function QueryLibModal({ onClose }) {
                 <div>
                   <strong>{c.nickname || '(未取到昵称)'}</strong>
                   <small>
-                    {c.unique_id ? `抖音号：\${c.unique_id}` : '抖音号未公开'}
+                    {c.unique_id ? `抖音号：${c.unique_id}` : '抖音号未公开'}
                     {c.follower_count ? ` · 粉丝 ${formatNumber(c.follower_count)}` : ''}
                     {c.has_circle === false && ' · 无圈子（不可加入）'}
                   </small>
@@ -2876,6 +2876,7 @@ function App() {
   const [downloadJobs, setDownloadJobs] = React.useState([]);
   // 账户大表格已撤 (2026-11-07): 库操作全在主播库弹窗; 这两个状态是顶栏检测按钮与弹窗刷新共用
   const [libraryOpen, setLibraryOpen] = React.useState(false);
+  const [queryLibOpen, setQueryLibOpen] = React.useState(false);
   // 搜索主播独立弹窗 (2026-11-09 用户定论: 搜索从主播库拆出单独展示)
   const [searchOpen, setSearchOpen] = React.useState(false);
   // 扫码登录弹窗 (2026-11-08): 顶栏按钮已撤 (协议搜索不依赖登录态), 保留状态兜底
@@ -3336,9 +3337,10 @@ function App() {
             <button className="secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> 搜索主播
             </button>
-            <button className="secondary" onClick={() => setLibraryOpen(true)}>
-              主播库
-            </button>
+            <div className="stacked-btns">
+              <button className="secondary" onClick={() => setLibraryOpen(true)}>主播库</button>
+              <button className="secondary" onClick={() => setQueryLibOpen(true)}>查询库</button>
+            </div>
             <button
               onClick={() => detectTargets([])}
               disabled={detectingUids.size > 0}
@@ -3543,6 +3545,8 @@ function App() {
           onChanged={loadAccounts}
         />
       )}
+
+      {queryLibOpen && <QueryLibModal onClose={() => setQueryLibOpen(false)} />}
 
       {searchOpen && (
         <StreamerSearchModal
