@@ -1082,26 +1082,18 @@ function UserQueryPanel() {
           <div className="uq-clubs-title">
             {(() => {
               const nMember = ownClubs.filter((c) => c.is_member).length
-              const nBadgeOnly = ownClubs.length - nMember
-              return nBadgeOnly > 0
-                ? `粉丝团（加入 ${nMember} 个 · 灯牌记录 ${nBadgeOnly} 个）`
-                : `粉丝团（加入 ${ownClubs.length} 个）`
+              return `粉丝团（加入 ${nMember} 个）`
             })()}
           </div>
-          {ownClubs.map((c) => (
+          {ownClubs.filter((c) => !c.badge_only).map((c) => (
             <div key={c.fandom_id} className="uq-club-row">
               <span className="uq-club-title">{c.title}</span>
               <span className="uq-club-meta">
-                {c.badge_only
-                  ? '仅灯牌记录（未入圈）'
-                  : c.is_anchor && (c.joined_days == null || c.joined_days === 0)
-                    ? '主播本人'
-                    : '灯牌等级'}
+                {c.is_anchor && (c.joined_days == null || c.joined_days === 0)
+                  ? '主播本人'
+                  : '已加入'}
                 {' '}
-                {c.badge_only || (c.is_anchor && c.joined_days === 0)
-                  ? null
-                  : null}
-                {!(c.badge_only) && ` ${c.level != null ? `Lv.${c.level}` : c.badge_absent ? '灯牌未点亮' : '未公开'}`}
+                {!(c.badge_only && c.is_anchor) && ` ${c.level != null ? `Lv.${c.level}` : c.badge_absent ? '灯牌未点亮' : '未公开'}`}
               </span>
             </div>
           ))}
