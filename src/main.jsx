@@ -1879,7 +1879,7 @@ function StreamerSearchModal({ onClose, onChanged }) {
                         } catch (e) { setErr(e.message); }
                         finally { setQlibBusy(''); }
                       }}>
-                      {qlibDone[candidate.sec_uid] ? '已在查询库' : (qlibBusy === candidate.sec_uid ? '检测中…' : '添加到查询库')}
+                      {qlibDone[candidate.sec_uid] ? '已在查询库' : (qlibBusy === candidate.sec_uid ? '检测中…' : (<><Plus size={16} /> 添加到查询库</>))}
                     </button>
                   </div>
                 </article>

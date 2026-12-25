@@ -1698,6 +1698,9 @@ select.liked-filter-input { min-width: 200px; }
   gap: 4px;
   align-items: stretch;
 }
+.candidate-row .stacked-btns {
+  margin-left: auto;
+}
 .stacked-btns button {
   padding: 6px 12px;
   font-size: 13px;
