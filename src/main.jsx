@@ -1057,6 +1057,7 @@ function UserQueryPanel() {
             <div className="uq-pay">
               {u.pay_level != null ? `当前消费等级 Lv.${u.pay_level}` : '消费等级 未公开'}
               {u.in_rebirth ? '\u00b7 \u5df2\u91cd\u751f\uff08\u539f\u59cb\u7b49\u7ea7\u4e0d\u5c55\u793a\uff09' : ''}
+              {u.top_vip_no && u.top_vip_no !== '0' ? <span style={{ color: '#c47f17' }}> · 会员</span> : null}
               {u.pay_level != null && u.grade_min != null && (
                 <span className="uq-cash">
                   {' '}（约 {formatCash(u.grade_min)}

@@ -431,7 +431,8 @@ def pay_grade_token_only(uid: str) -> dict | None:
             "total_diamond": pg.get("total_diamond_count"),
             "grade_min": pg.get("this_grade_min_diamond"),
             "grade_max": pg.get("this_grade_max_diamond"),
-            "in_rebirth": pg.get("in_rebirth")}
+            "in_rebirth": pg.get("in_rebirth"),
+            "top_vip_no": str(u.get("top_vip_no") or "")}
 
 
 def pay_grade_of(uid: str) -> dict | None:
@@ -787,7 +788,10 @@ def query_user(raw_text: str) -> dict:
                 except Exception:
                     pass
             if not sec_seen:
-                raise
+                # 2026-12-25: signer-down on a plain uid input must not kill
+                # the whole query - section 2's token-only pay grade still
+                # works (verified: own uid returns Lv via webcast token).
+                pass
             _PG_FAILED.add(uid)  # unidbg dead for this uid - don't retry below
             if "20001" in str(exc):
                 # 20001 = 按 uid 查无此人 → 输入多半是抖音号/short_id 而非 uid,
