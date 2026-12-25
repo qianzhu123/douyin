@@ -1605,8 +1605,8 @@ select.liked-filter-input { min-width: 200px; }
 .uq-clubs-title { font-size: 13px; font-weight: 600; color: #5a6572; margin: 8px 0 4px; }
 .uq-club-row {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: baseline;
+  gap: 10px;
   padding: 7px 4px;
   border-bottom: 1px solid #f0f2f5;
   font-size: 13px;

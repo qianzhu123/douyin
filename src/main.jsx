@@ -1111,14 +1111,14 @@ function UserQueryPanel() {
       {result?.query_lib_membership?.length > 0 && (
         <div className="uq-section">
           <div className="uq-lib-head">查询库主播粉丝团检测</div>
-          {result.query_lib_membership.map((e) => (
+          {result.query_lib_membership.filter((e) => e.joined !== false).map((e) => (
             <div key={e.sec_uid} className="uq-club-row">
               <span className="uq-club-title">{e.label}</span>
               <span className="uq-club-meta">
                 {e.joined === true
                   ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : '\uff08\u706f\u724c\u672a\u70b9\u4eae\uff09'}`
                   : e.joined === false
-                    ? '未加入'
+                    ? null
                     : e.anchor_uid && !e.fandom_id
                       ? '旧式粉丝团（未接入新版圈子体系，成员等级需设备通道）'            : '暂无数据（主播 uid 解析失败，重试可恢复）'}
               </span>
