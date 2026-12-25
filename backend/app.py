@@ -86,16 +86,30 @@ async def search_users(payload: SearchUsersRequest) -> dict:
     progress.steps.append(ProgressStep(step="protocol", status="running", message="协议链搜索中"))
     candidates = []
     protocol_error = None
+    # 2026-12-25: web template replay FIRST (zero-device, captcha-trust
+    # based; a_bogus not keyword-bound - verified). Oracle protocol chain
+    # falls back behind it.
     try:
-        from .search_users_protocol import search_candidates
+        from .web_search_replay import search_candidates as _replay_search
         import asyncio as _aio
-        candidates = await _aio.to_thread(search_candidates, payload.keyword)
+        candidates = await _aio.to_thread(_replay_search, payload.keyword, 20)
         progress.steps.append(ProgressStep(step="protocol", status="done",
-                                           message=f"协议链返回 {len(candidates)} 条候选"))
+                                           message=f"web重放返回 {len(candidates)} 条候选"))
     except Exception as exc:
         protocol_error = str(exc)[:100]
         progress.steps.append(ProgressStep(step="protocol", status="error",
-                                           message=f"协议链失败: {protocol_error}", level="info"))
+                                           message=f"web重放失败: {protocol_error}", level="info"))
+    if not candidates:
+        try:
+            from .search_users_protocol import search_candidates
+            import asyncio as _aio
+            candidates = await _aio.to_thread(search_candidates, payload.keyword)
+            progress.steps.append(ProgressStep(step="oracle_chain", status="done",
+                                               message=f"oracle链返回 {len(candidates)} 条候选"))
+        except Exception as exc:
+            protocol_error = str(exc)[:100]
+            progress.steps.append(ProgressStep(step="oracle_chain", status="error",
+                                               message=f"oracle链失败: {protocol_error}", level="info"))
     if not candidates:
         progress.steps.append(ProgressStep(step="playwright", status="running", message="准备启动浏览器 (回落)"))
     try:

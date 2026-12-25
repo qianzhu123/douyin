@@ -1,0 +1,13 @@
+{
+ "url": "https://www.douyin.com/aweme/v1/web/general/search/stream/?aid=6383&browser_language=en-US&browser_name=Chrome&browser_online=true&browser_platform=Win32&browser_version=159.0.0.0&channel=channel_pc_web&cookie_enabled=true&count=10&cpu_core_num=22&device_memory=32&device_platform=webapp&disable_rs=0&downlink=10&effective_type=4g&enable_history=1&engine_name=Blink&engine_version=159.0.0.0&from_group_id=&is_filter_search=0&keyword=%E9%99%88%E6%B3%BD&list_type=single&need_filter_settings=1&offset=0&os_name=Windows&os_version=10&pc_client_type=1&pc_libra_divert=Windows&pc_search_top_1_params=%7B%22enable_ai_search_top_1%22%3A1%7D&platform=PC&query_correct_type=1&round_trip_time=200&screen_height=1000&screen_width=1600&search_channel=aweme_general&search_source=normal_search&support_dash=1&support_h265=1&uifid=da1475033854757181d0e0aeeb17c0e35558625788035dff517091e403e1aa0ac41fb51e3e541ac83f10346955df827c9d3ea1d3e193af53c99a34586adc9fad0011e14334be2777d90c68ce2a67c8da751cbd5389663d4b49ef044081799dd3be8d13467e73ed9c4c92640f518587710dff9250aca04e2aaa564b1286fdcfc2192d69b3b63eed8b5f8483ff36ad941023ca640f0abd6f87b80ca12714176fec&update_version_code=0&version_code=190600&version_name=19.6.0&webid=7658716700346877440&msToken=ecVa9qk41b2dDxE2WlSed4OBO0l60oNnOKBHCD3XCA61Af432f6a1fj4NeVx0mzWCWiBZRJSZH8-XsuISEWG6KbBtGL_a8w3zXkalkeYlhqE_MycT-boopA-LYa5ytbpVjj5k3gf2ixlbcH1BtJwonCcjmX957bUhp15GToVrqyeisc3JEbLpW0%3D&a_bogus=mXUfktUExd8fed%2FbuKap9yIlmwVlNTSyPMiObrFU9xwWLZtaRRP-urbscouB4x8hfRBzhq37ynUAbDdcNT7Tp99pwmpDSPTRI0C99X0o0qwVbFtMLHSsCufFF7%2FoUA4Y85%2FGiKvR1sFnIocfiNOTAa5a75Fx5mbpS79sfxXax1qZg4iS7hD%3D&verifyFp=verify_mw1jobp4_c24f9bda_a3cb_e227_4731_a4ffd73de783&fp=verify_mw1jobp4_c24f9bda_a3cb_e227_4731_a4ffd73de783",
+ "headers": {
+  "uifid": "da1475033854757181d0e0aeeb17c0e35558625788035dff517091e403e1aa0ac41fb51e3e541ac83f10346955df827c9d3ea1d3e193af53c99a34586adc9fad0011e14334be2777d90c68ce2a67c8da751cbd5389663d4b49ef044081799dd3be8d13467e73ed9c4c92640f518587710dff9250aca04e2aaa564b1286fdcfc2192d69b3b63eed8b5f8483ff36ad941023ca640f0abd6f87b80ca12714176fec",
+  "sec-ch-ua-platform": "\"Windows\"",
+  "Referer": "https://www.douyin.com/search/%E9%99%88%E6%B3%BD",
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "sec-ch-ua": "\"Google Chrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"",
+  "sec-ch-ua-mobile": "?0"
+ },
+ "captured_at": "2026-12-25T11:10:00+08:00",
+ "note": "captcha passed once 2026-12-25; a_bogus not keyword-bound"
+}
