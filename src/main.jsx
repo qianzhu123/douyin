@@ -1167,6 +1167,7 @@ function QueryLibModal({ onClose }) {
 
   const [input, setInput] = React.useState('');
   const [checkBusy, setCheckBusy] = React.useState(false);
+  const [cands, setCands] = React.useState([]);
   const [checkMsg, setCheckMsg] = React.useState('');
 
   // 2026-12-24: add-by-input with automatic circle detection. Anchors
@@ -1176,24 +1177,38 @@ function QueryLibModal({ onClose }) {
     if (!kw || checkBusy) return;
     setCheckBusy(true); setErr(''); setCheckMsg('');
     try {
-      const r = await fetch(`${API_BASE}/api/query-lib/check-add`, {
+      const r = await fetch(`\${API_BASE}/api/query-lib/search-candidates`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ input: kw }),
       });
       const d = await r.json();
       if (!r.ok) {
-        const msg = typeof d.detail === 'string' ? d.detail : (d.detail?.error || 'check failed');
+        const msg = typeof d.detail === 'string' ? d.detail : (d.detail?.error || 'search failed');
         throw new Error(msg);
       }
-      if (d.added) {
-        setInput('');
-        setCheckMsg(`\u5df2\u52a0\u5165\uff1a\${d.entry?.label || d.entry?.nickname || d.entry?.sec_uid?.slice(0, 16)}`);
-        await load();
-      } else {
-        setCheckMsg(d.reason || 'not added');
-      }
+      setCands(d.candidates || []);
+      if ((d.candidates || []).length === 0) setCheckMsg('no results');
     } catch (e) { setErr(e.message); }
     finally { setCheckBusy(false); }
+  }
+
+  async function addToLib(c) {
+    setBusySec(c.sec_uid); setErr('');
+    try {
+      const r = await fetch(`\${API_BASE}/api/query-lib/check-add`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: c.sec_uid }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        const msg = typeof d.detail === 'string' ? d.detail : (d.detail?.error || 'add failed');
+        throw new Error(msg);
+      }
+      if (d.added) { await load(); }
+      setCheckMsg(d.reason || (d.added ? 'added' : 'not added'));
+      setCands((prev) => (prev || []).map((x) => (x.sec_uid === c.sec_uid ? { ...x, in_lib: true } : x)));
+    } catch (e) { setErr(e.message); }
+    finally { setBusySec(''); }
   }
 
   async function removeEntry(sec) {
@@ -1229,6 +1244,40 @@ function QueryLibModal({ onClose }) {
           </button>
         </div>
         {checkMsg && <div className="notice">{checkMsg}</div>}
+        {cands.length > 0 && (
+          <div className="lib-list" style={{ marginBottom: 10 }}>
+            {cands.map((c) => (
+              <div className="candidate-row lib-row" key={c.sec_uid}>
+                {c.avatar_url ? <img src={c.avatar_url} alt="" /> : (
+                  <div className="uq-avatar-blank" style={{ width: 48, height: 48 }}>
+                    {(c.nickname || '?').slice(0, 1)}
+                  </div>
+                )}
+                <div>
+                  <strong>{c.nickname || '(未取到昵称)'}</strong>
+                  <small>
+                    {c.unique_id ? `抖音号：\${c.unique_id}` : '抖音号未公开'}
+                    {c.follower_count ? ` · 粉丝 ${formatNumber(c.follower_count)}` : ''}
+                    {c.has_circle === false && ' · 无圈子（不可加入）'}
+                  </small>
+                </div>
+                <div className="lib-actions">
+                  {c.in_lib ? (
+                    <span style={{ fontSize: 12, color: '#6b7a8d' }}>已在查询库</span>
+                  ) : c.has_circle === false ? (
+                    <span style={{ fontSize: 12, color: '#98a0ab' }}>—</span>
+                  ) : (
+                    <button className="secondary" style={{ padding: '4px 10px', fontSize: 12 }}
+                      disabled={busySec === c.sec_uid}
+                      onClick={() => addToLib(c)}>
+                      {busySec === c.sec_uid ? '检测中…' : '检测并加入'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {entries.length > 0 && (
           <div className="lib-list">
             {entries.map((e) => (

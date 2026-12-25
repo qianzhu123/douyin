@@ -135,6 +135,48 @@ def search_candidates(keyword: str, count: int = 10) -> list[dict]:
                 _walk(v)
 
     _walk(d)
+
+    # 2026-12-25: enrich thin author cards (video authors come without
+    # unique_id/follower_count) via the zero-device legacy card API.
+    from .user_query import _legacy_resolve
+    enriched = []
+    for c in out.values():
+        if not c["unique_id"] or not c["follower_count"]:
+            try:
+                ident = _legacy_resolve(c["sec_uid"])
+                if ident:
+                    if ident.get("unique_id"):
+                        c["unique_id"] = ident["unique_id"]
+                    if ident.get("nickname") and not c["nickname"]:
+                        c["nickname"] = ident["nickname"]
+                    # follower count lives on the legacy card as
+                    # mplatform_followers_count (verified 2026-12-25)
+                    if not c["follower_count"]:
+                        try:
+                            import httpx as _hx
+                            rr = _hx.get(
+                                "https://www.iesdouyin.com/web/api/v2/user/info/",
+                                params={"sec_uid": c["sec_uid"]},
+                                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"},
+                                timeout=8, follow_redirects=True, verify=False)
+                            _u = (rr.json().get("user_info") or {})
+                            fc = _u.get("mplatform_followers_count")
+                            if fc:
+                                c["follower_count"] = fc
+                        except Exception:
+                            pass
+                    enriched.append(c)
+                    continue
+            except Exception:
+                pass
+        enriched.append(c)
+
+    # exact-nickname match first, then follower desc
+    exact = [c for c in enriched
+             if (c["nickname"] or "").strip() == keyword.strip()]
+    rest = [c for c in enriched if c not in exact]
+    rest.sort(key=lambda c: c["follower_count"] or 0, reverse=True)
+    return (exact + rest)[:count]
     if not out:
         # trust expired (soft refusal) - tell the user how to refresh
         raise RuntimeError(

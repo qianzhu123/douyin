@@ -592,6 +592,57 @@ def query_lib_list() -> dict:
     return {"entries": [e.model_dump() for e in load_query_lib()]}
 
 
+@app.post("/api/query-lib/search-candidates")
+def query_lib_search_candidates(payload: dict) -> dict:
+    """Name/id search for the query lib (2026-12-25): returns candidates
+    with circle status so the modal can show rows with per-row add
+    buttons. Circle detection = calendar oracle per candidate."""
+    from .user_query import (_legacy_resolve_by_id, _alias_lookup,
+                             _resolve_anchor_uid, _fandom_id_of_anchor,
+                             _pick_live_token)
+    import re as _re
+
+    raw = str((payload or {}).get("input") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="input required")
+
+    cands = []
+    m = _re.search(r"(MS4w[A-Za-z0-9_-]{20,})", raw)
+    if m:
+        cands = [{"sec_uid": m.group(1), "nickname": "", "unique_id": ""}]
+    if not cands:
+        alias = _alias_lookup(raw)
+        if alias and alias.get("sec_uid"):
+            cands = [{"sec_uid": alias["sec_uid"],
+                      "nickname": alias.get("nickname") or "",
+                      "unique_id": raw}]
+    if not cands:
+        try:
+            from .web_search_replay import search_candidates
+            cands = search_candidates(raw, count=8) or []
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"搜索失败: {str(exc)[:100]}")
+    if not cands:
+        return {"candidates": []}
+
+    token = _pick_live_token()
+    lib_secs = {e.sec_uid for e in load_query_lib()}
+    import json as _json
+    from pathlib import Path as _P
+    _uc = _P(__file__).resolve().parent.parent / "data" / "lib_anchor_uids.json"
+    uid_cache = _json.loads(_uc.read_text(encoding="utf-8")) if _uc.exists() else {}
+
+    out = []
+    for c in cands[:8]:
+        sec = c.get("sec_uid") or ""
+        in_lib = sec in lib_secs
+        auid = _resolve_anchor_uid(c.get("nickname") or raw, sec, uid_cache)
+        fid = _fandom_id_of_anchor(auid, token) if auid else None
+        out.append({**c, "in_lib": in_lib, "has_circle": bool(fid),
+                    "fandom_id": fid, "anchor_uid": auid})
+    return {"candidates": out}
+
+
 @app.post("/api/query-lib/check-add")
 def query_lib_check_add(payload: dict) -> dict:
     """2026-12-24 (user spec): adding a streamer to the query lib must
