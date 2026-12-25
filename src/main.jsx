@@ -1240,7 +1240,7 @@ function QueryLibModal({ onClose }) {
             disabled={checkBusy}
           />
           <button className="secondary" onClick={checkAndAdd} disabled={checkBusy || !input.trim()}>
-            {checkBusy ? '\u68c0\u6d4b\u4e2d\u2026' : '\u68c0\u6d4b\u5e76\u52a0\u5165'}
+            {checkBusy ? '\u641c\u7d22\u4e2d\u2026' : '\u641c\u7d22'}
           </button>
         </div>
         {checkMsg && <div className="notice">{checkMsg}</div>}
@@ -1270,7 +1270,7 @@ function QueryLibModal({ onClose }) {
                     <button className="secondary" style={{ padding: '4px 10px', fontSize: 12 }}
                       disabled={busySec === c.sec_uid}
                       onClick={() => addToLib(c)}>
-                      {busySec === c.sec_uid ? '检测中…' : '检测并加入'}
+                      {busySec === c.sec_uid ? '添加中…' : '添加'}
                     </button>
                   )}
                 </div>
