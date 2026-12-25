@@ -85,6 +85,7 @@ def search_candidates(keyword: str, count: int = 10) -> list[dict]:
     if not m:
         raise RuntimeError("模板缺少 keyword 参数")
     full = url[:m.start()] + "keyword=" + urllib.parse.quote(keyword) + url[m.end():]
+    full = full.replace("/general/search/stream/", "/general/search/single/")
 
     jar = _cookie_jar()
     headers = {"User-Agent": (tpl.get("headers") or {}).get("User-Agent")
@@ -98,50 +99,42 @@ def search_candidates(keyword: str, count: int = 10) -> list[dict]:
     # /general/search/stream/ returns chunked JSON: hex length prefix lines
     # then JSON payloads (possibly multiple chunks). Parse the FIRST object
     # with raw_decode (stream may carry trailing chunks).
-    # stream may carry multiple chunked JSON objects; parse them ALL
-    dec = json.JSONDecoder()
-    idx = 0
-    blocks_all = []
-    while True:
-        mm = re.search(r"\{", t[idx:])
+    # Deep-walk the response: user_list cards first, then video-author
+    # cards (distinct authors are relevant candidates for the keyword).
+    d = None
+    try:
+        d = r.json()
+    except Exception:
+        mm = re.search(r"\{", r.text)
         if not mm:
-            break
-        try:
-            d, consumed = dec.raw_decode(t[idx + mm.start():])
-        except json.JSONDecodeError:
-            break
-        blocks_all.extend(d.get("data") or [])
-        idx += mm.start() + consumed
-    if not blocks_all:
-        raise RuntimeError("搜索响应解析失败（会话信任可能已过期）")
+            raise RuntimeError(f"搜索响应异常 (HTTP {r.status_code})")
+        d, _ = json.JSONDecoder().raw_decode(r.text[mm.start():])
     out: dict[str, dict] = {}
-    for block in blocks_all:
-        # shape: data[i].user_list[].user_info (stream endpoint); also walk
-        # data[i].data[] for robustness across variants
-        for holder in (block.get("user_list"), block.get("data")):
-            items = holder if isinstance(holder, list) else (
-                [holder] if isinstance(holder, dict) else [])
-            for it in items:
-                if not isinstance(it, dict):
-                    continue
-                ui = it.get("user_info") or it
-            sec = ui.get("sec_uid") or ""
-            if not sec.startswith("MS4w") or sec in out:
-                continue
-            av = ((ui.get("avatar_thumb") or {}).get("url_list")) or []
-            out[sec] = {
-                "sec_uid": sec,
-                "nickname": ui.get("nickname") or "",
-                "unique_id": ui.get("unique_id") or "",
-                "uid": str(ui.get("uid") or ""),
-                "follower_count": ui.get("follower_count") or 0,
-                "avatar_url": av[0].replace(".heic", ".jpeg") if av else "",
-                "signature": (ui.get("signature") or "")[:120],
-            }
-            if len(out) >= count:
-                break
-        if len(out) >= count:
-            break
+
+    def _walk(o):
+        if isinstance(o, dict):
+            ui = o.get("user_info") or o.get("author") or {}
+            if isinstance(ui, dict):
+                sec = ui.get("sec_uid") or ""
+                if sec.startswith("MS4w") and sec not in out:
+                    av = ((ui.get("avatar_thumb") or ui.get("avatar_medium")
+                           or {}).get("url_list")) or []
+                    out[sec] = {
+                        "sec_uid": sec,
+                        "nickname": ui.get("nickname") or "",
+                        "unique_id": ui.get("unique_id") or "",
+                        "uid": str(ui.get("uid") or ""),
+                        "follower_count": ui.get("follower_count") or 0,
+                        "avatar_url": av[0].replace(".heic", ".jpeg") if av else "",
+                        "signature": (ui.get("signature") or "")[:120],
+                    }
+            for v in o.values():
+                _walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                _walk(v)
+
+    _walk(d)
     if not out:
         # trust expired (soft refusal) - tell the user how to refresh
         raise RuntimeError(
