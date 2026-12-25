@@ -154,17 +154,6 @@
   "note": ""
  },
  {
-  "sec_uid": "MS4wLjABAAAAh7MdVA-UbMYLeO3_zhA_Z-Mrkh8cDwBCU_qQqucnrFE",
-  "label": "GEM鄧紫棋",
-  "nickname": "GEM鄧紫棋",
-  "unique_id": "GEMdzq",
-  "avatar_url": "https://p26.douyinpic.com/aweme/720x720/aweme-avatar/tos-cn-avt-0015_f3ceb2ab7787de80a53c28bfcf8198af.jpeg?from=3067671334",
-  "follower_count": 49832741,
-  "pay_level": 28,
-  "added_at": "2026-11-24T01:01:42",
-  "note": ""
- },
- {
   "sec_uid": "MS4wLjABAAAAEgyz6NCLAio8PavgBTAOxwexN-5AP0eAN2NOAaQk63u2iIDfwJQXnRC0JPJA_L4D",
   "label": "白泽（三角洲行动）",
   "nickname": "白泽（三角洲行动）",
@@ -212,9 +201,9 @@
   "sec_uid": "MS4wLjABAAAAy6l62GPFrula4vgmswC7c1W_s0Yia1fvqMg3PluuEzA",
   "label": "小洲",
   "nickname": "小洲",
-  "unique_id": "",
-  "avatar_url": "https://p11.douyinpic.com/aweme/720x720/aweme-avatar/mosaic-legacy_2d3ef0006ec8899150d03.jpeg?from=3067671334",
-  "follower_count": 0,
+  "unique_id": "xiaozhou0000",
+  "avatar_url": "https://p11.douyinpic.com/aweme/100x100/aweme-avatar/mosaic-legacy_2d3ef0006ec8899150d03.jpeg?from=2956013662",
+  "follower_count": 3053000,
   "pay_level": 52,
   "added_at": "2026-11-24T01:04:56",
   "note": ""
@@ -228,6 +217,28 @@
   "follower_count": 4532013,
   "pay_level": 75,
   "added_at": "2026-11-24T01:09:44",
+  "note": ""
+ },
+ {
+  "sec_uid": "MS4wLjABAAAAx56FMyWVsN8B8Tv4fTC51eA8JbyjOMvxwa0KAluSxq_PzfdejZcfxQY7Gcuyyo4u",
+  "label": "看海老师",
+  "nickname": "看海老师",
+  "unique_id": "kanhai_123",
+  "avatar_url": "https://p3.douyinpic.com/aweme/100x100/aweme-avatar/tos-cn-i-0813c001_o8ASApvCcmXEAXF9KoQAMmADH9gf6ZgeAEnIdD.jpeg?from=2956013662",
+  "follower_count": 3866000,
+  "pay_level": 43,
+  "added_at": "",
+  "note": ""
+ },
+ {
+  "sec_uid": "MS4wLjABAAAAqoyHWSa28DI1dG8NFjbBWRjoj3uxdqEwrV1SGJeCVSo",
+  "label": "晚安姐姐（盼之账号）",
+  "nickname": "晚安姐姐（盼之账号）",
+  "unique_id": "wajj6",
+  "avatar_url": "https://p26.douyinpic.com/aweme/100x100/aweme-avatar/tos-cn-avt-0015_6aab35083afcfb672d5d133250aed145.jpeg?from=2956013662",
+  "follower_count": 8275000,
+  "pay_level": 52,
+  "added_at": "",
   "note": ""
  }
 ]

@@ -1288,9 +1288,9 @@ function QueryLibModal({ onClose }) {
                   </div>
                 )}
                 <div>
-                  <strong>{e.nickname || e.label || e.sec_uid.slice(0, 16)}</strong>
+                  <strong>{e.nickname || e.label || '(未取到昵称)'}</strong>
                   <small>
-                    {e.unique_id ? `抖音号：${e.unique_id}` : e.sec_uid.slice(0, 24) + '…'}
+                    {e.unique_id ? `抖音号：${e.unique_id}` : '抖音号未公开'}
                     {e.pay_level != null && ` · Lv.${e.pay_level}`}
                     {e.follower_count ? ` · 粉丝 ${formatNumber(e.follower_count)}` : ''}
                   </small>
