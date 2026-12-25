@@ -1696,8 +1696,10 @@ select.liked-filter-input { min-width: 200px; }
   display: flex;
   flex-direction: column;
   gap: 4px;
+  align-items: stretch;
 }
 .stacked-btns button {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 6px 12px;
+  font-size: 13px;
+  white-space: nowrap;
 }

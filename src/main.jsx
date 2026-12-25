@@ -1857,12 +1857,12 @@ function StreamerSearchModal({ onClose, onChanged }) {
                       {candidate.ip_location ? ` · ${candidate.ip_location}` : ''}
                     </span>
                   </div>
-                  <div className="lib-actions">
+                  <div className="stacked-btns">
                     <button className="secondary" onClick={() => addCandidate(candidate)}
                       disabled={inLib || addingSec === candidate.sec_uid}>
                       {inLib ? '已入库' : (addingSec === candidate.sec_uid ? '添加中…' : (<><Plus size={16} /> 添加到主播库</>))}
                     </button>
-                    <button className="secondary" style={{ padding: '4px 10px', fontSize: 12 }}
+                    <button className="secondary"
                       disabled={inQlib || qlibBusy === candidate.sec_uid}
                       title="加入查询库（自动检测是否有圈子，无圈子不可加）"
                       onClick={async () => {
