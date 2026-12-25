@@ -1727,6 +1727,14 @@ function StreamerSearchModal({ onClose, onChanged }) {
   const [err, setErr] = React.useState('');
   // 登录态丢失时弹窗内直接给扫码入口 (QrLoginModal 嵌套在搜索弹窗上层)
   const [qrOpen, setQrOpen] = React.useState(false);
+  const [qlibBusy, setQlibBusy] = React.useState('');
+  const [qlibDone, setQlibDone] = React.useState({});
+  const [qlibSecs, setQlibSecs] = React.useState(() => new Set());
+  React.useEffect(() => {
+    fetch(`${API_BASE}/api/query-lib`).then((x) => x.json()).then((d) => {
+      setQlibSecs(new Set((d.entries || []).map((e) => e.sec_uid)));
+    }).catch(() => {});
+  }, []);
 
   // 已入库候选「已入库」态要跟着库走: 打开期间 5s 轮询
   const load = React.useCallback(async () => {
@@ -1803,7 +1811,7 @@ function StreamerSearchModal({ onClose, onChanged }) {
         <div className="modal-head">
           <div>
             <h2>搜索主播</h2>
-            <p>支持：主播名称 / 主页链接 / 分享短链（整段口令可直贴）/ 抖音号 / sec_uid — 添加到主播库后监控去主播库开</p>
+            <p>支持：主播名称 / 主页链接 / 分享短链（整段口令可直贴）/ 抖音号 / sec_uid — 添加到主播库后监控去主播库开；添加到查询库用于粉丝团检测</p>
           </div>
           <button className="secondary" onClick={onClose}>关闭</button>
         </div>
@@ -1837,6 +1845,7 @@ function StreamerSearchModal({ onClose, onChanged }) {
           <div className="candidate-list lib-cand-list">
             {candidates.map((candidate) => {
               const inLib = users.some((u) => u.sec_uid === candidate.sec_uid);
+              const inQlib = qlibSecs.has(candidate.sec_uid) || qlibDone[candidate.sec_uid];
               return (
                 <article className="candidate-row lib-row" key={candidate.sec_uid}>
                   <img src={candidate.avatar_url || ''} alt="" />
@@ -1852,6 +1861,25 @@ function StreamerSearchModal({ onClose, onChanged }) {
                     <button className="secondary" onClick={() => addCandidate(candidate)}
                       disabled={inLib || addingSec === candidate.sec_uid}>
                       {inLib ? '已入库' : (addingSec === candidate.sec_uid ? '添加中…' : (<><Plus size={16} /> 添加到主播库</>))}
+                    </button>
+                    <button className="secondary" style={{ padding: '4px 10px', fontSize: 12 }}
+                      disabled={inQlib || qlibBusy === candidate.sec_uid}
+                      title="加入查询库（自动检测是否有圈子，无圈子不可加）"
+                      onClick={async () => {
+                        setQlibBusy(candidate.sec_uid);
+                        try {
+                          const r = await fetch(`${API_BASE}/api/query-lib/check-add`, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ input: candidate.sec_uid }),
+                          });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : (d.detail?.error || '加入失败'));
+                          if (!d.added && d.reason) setErr(d.reason);
+                          setQlibDone((prev) => ({ ...prev, [candidate.sec_uid]: d.added }));
+                        } catch (e) { setErr(e.message); }
+                        finally { setQlibBusy(''); }
+                      }}>
+                      {qlibDone[candidate.sec_uid] ? '已在查询库' : (qlibBusy === candidate.sec_uid ? '检测中…' : '添加到查询库')}
                     </button>
                   </div>
                 </article>
