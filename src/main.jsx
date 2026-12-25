@@ -1221,7 +1221,7 @@ function QueryLibModal({ onClose }) {
           <input className="lm-add-input" value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') checkAndAdd(); }}
-            placeholder="\u540d\u79f0 / \u94fe\u63a5 / \u77ed\u94fe / \u6296\u97f3\u53f7 / sec_uid"
+            placeholder="名称 / 链接 / 短链 / 抖音号 / sec_uid"
             disabled={checkBusy}
           />
           <button className="secondary" onClick={checkAndAdd} disabled={checkBusy || !input.trim()}>
@@ -1246,10 +1246,12 @@ function QueryLibModal({ onClose }) {
                     {e.follower_count ? ` · 粉丝 ${formatNumber(e.follower_count)}` : ''}
                   </small>
                 </div>
-                <button className="danger icon-button" disabled={busySec === e.sec_uid}
-                  onClick={() => removeEntry(e.sec_uid)} title="从查询库删除">
-                  <Trash2 size={16} />
-                </button>
+                <div className="lib-actions">
+                  <button className="danger icon-button" disabled={busySec === e.sec_uid}
+                    onClick={() => removeEntry(e.sec_uid)} title="从查询库删除">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -1787,7 +1789,7 @@ function StreamerSearchModal({ onClose, onChanged }) {
             {candidates.map((candidate) => {
               const inLib = users.some((u) => u.sec_uid === candidate.sec_uid);
               return (
-                <article className="candidate-row" key={candidate.sec_uid}>
+                <article className="candidate-row lib-row" key={candidate.sec_uid}>
                   <img src={candidate.avatar_url || ''} alt="" />
                   <div>
                     <strong>{candidate.nickname || '链接解析成功 — 入库后自动补全资料'}</strong>
