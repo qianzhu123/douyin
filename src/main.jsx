@@ -1118,7 +1118,7 @@ function UserQueryPanel() {
               <span className="uq-club-title">{e.label}</span>
               <span className="uq-club-meta">
                 {e.joined === true
-                  ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : ''}${e.joined_days > 0 ? ` · ${e.joined_days} 天` : ''}`
+                  ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : '\uff08\u706f\u724c\u672a\u70b9\u4eae\uff09'}`
                   : e.joined === false
                     ? '未加入'
                     : e.anchor_uid && !e.fandom_id
