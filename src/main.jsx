@@ -1101,9 +1101,7 @@ function UserQueryPanel() {
                 {c.badge_only || (c.is_anchor && c.joined_days === 0)
                   ? null
                   : null}
-                {!(c.badge_only) && ` ${c.level != null ? `Lv.${c.level}` : c.badge_absent ? '未点亮' : '未公开'}`}
-                {c.joined_days != null && c.joined_days > 0 && ` · 入团 ${c.joined_days} 天`}
-                {c.continues_sign_days != null && c.continues_sign_days > 0 && ` · 连签 ${c.continues_sign_days} 天`}
+                {!(c.badge_only) && ` ${c.level != null ? `Lv.${c.level}` : c.badge_absent ? '灯牌未点亮' : '未公开'}`}
               </span>
             </div>
           ))}
