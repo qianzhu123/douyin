@@ -647,6 +647,7 @@ def query_user(raw_text: str) -> dict:
 
     # 1. uid (sec_uid 需解析; 抖音号需先 sug 联想出 sec_uid)
     sec_seen: str | None = None  # 途中拿到的 sec_uid (库对照用)
+    spa_ident = None  # 2026-12-26: identity card fetched during SPA uid resolve
     if parsed["kind"] == "sec_uid":
         sec_seen = parsed["value"]
         uid = resolve_uid(parsed["value"], token)
@@ -733,9 +734,14 @@ def query_user(raw_text: str) -> dict:
                 spa_uid = sec_to_uid_spa(sec)
                 if spa_uid:
                     uid = spa_uid
+                    # 2026-12-26: fetch the identity card too (nickname/
+                    # avatar/unique_id) - SPA only pairs sec/uid; merged
+                    # into the user card after it is initialized below.
+                    spa_ident = _legacy_resolve(sec)
                     try:
                         _alias_store(parsed["value"], sec, uid,
-                                     (alias or {}).get("nickname") or "")
+                                     (spa_ident or {}).get("nickname")
+                                     if spa_ident else (alias or {}).get("nickname") or "")
                     except Exception:
                         pass
             except Exception:
@@ -848,6 +854,30 @@ def query_user(raw_text: str) -> dict:
     user: dict = {"uid": uid}
     if sec_seen:
         user["sec_uid"] = sec_seen
+    if spa_ident:
+        user.update({"nickname": spa_ident.get("nickname") or "",
+                     "avatar": spa_ident.get("avatar") or "",
+                     "unique_id": spa_ident.get("unique_id") or ""})
+    elif sec_seen and not user.get("nickname"):
+        # 2026-12-26: uid came from cache re-scan (SPA block skipped) but
+        # the identity card was never fetched - fetch it now. Prefer the
+        # id-direction card (it carries unique_id) for digit/letter inputs.
+        ident2 = None
+        if parsed["kind"] == "uid" and parsed["value"].isdigit():
+            ident2 = _legacy_resolve_by_id(parsed["value"])
+            if ident2 and ident2.get("sec_uid") != sec_seen:
+                ident2 = None  # different account - ignore
+        if not ident2:
+            ident2 = _legacy_resolve(sec_seen)
+        if ident2:
+            user.update({"nickname": ident2.get("nickname") or "",
+                         "avatar": ident2.get("avatar") or "",
+                         "unique_id": ident2.get("unique_id") or ""})
+            try:
+                _alias_store(raw_text, sec_seen, uid,
+                             ident2.get("nickname") or "")
+            except Exception:
+                pass
     pg_err = ""
     # 2026-12-20: token-only webcast/user works with X-Tt-Token headers (no
     # signature, no device) - use it FIRST, before unidbg/oracle.
