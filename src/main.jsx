@@ -3767,11 +3767,12 @@ function OneWayCheck({ autoStart = false }) {
       {st === 'done' && data?.one_way && (
         <div className="lib-list" style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
           {data.one_way.map((u) => (
-            <div className="candidate-row" key={u.sec}>
+            <div className="candidate-row lib-row" key={u.sec}>
               <div>
                 <strong>{u.nick || '(未取到昵称)'}</strong>
                 <small>{u.douyin_id ? `抖音号：${u.douyin_id}` : '(抖音号未公开)'}</small>
               </div>
+              <div className="lib-actions">
               <button className="secondary" style={{ padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }} title="加入忽略名单，之后不再检测此人"
                 onClick={async () => {
                   await fetch(`${API_BASE}/api/follow/oneway-ignore`, { method: 'POST',
@@ -3782,6 +3783,7 @@ function OneWayCheck({ autoStart = false }) {
                 }}>
                 不再检测
               </button>
+              </div>
             </div>
           ))}
         </div>
@@ -3803,16 +3805,18 @@ function OneWayCheck({ autoStart = false }) {
               </div>
               <div className="lib-list" style={{ maxHeight: 300, overflowY: 'auto' }}>
                 {ignoreList.map((u) => (
-                  <div className="candidate-row" key={u.sec}>
+                  <div className="candidate-row lib-row" key={u.sec}>
                     <div>
                       <strong>{u.nick || '(no nick)'}</strong>
                       <small style={{ fontSize: 11 }}>{u.douyin_id ? `\u6296\u97f3\u53f7\uff1a${u.douyin_id}` : '\u6296\u97f3\u53f7\u672a\u516c\u5f00'}</small>
                     </div>
+                    <div className="lib-actions">
                     <button className="secondary" style={{ padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }}
                       title="remove from ignore list; next check will re-report this user"
                       onClick={() => restoreOne(u)}>
                       {'\u6062\u590d'}
                     </button>
+                    </div>
                   </div>
                 ))}
               </div>
