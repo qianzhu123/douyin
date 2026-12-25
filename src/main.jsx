@@ -1094,7 +1094,7 @@ function UserQueryPanel() {
                   ? '主播本人'
                   : '已加入'}
                 {' '}
-                {!(c.badge_only && c.is_anchor) && ` ${c.level != null ? `Lv.${c.level}` : c.badge_absent ? '灯牌未点亮' : '未公开'}`}
+                {!(c.badge_only && c.is_anchor) && ` ${c.level != null ? (c.fans_badge_status === 2 ? `Lv.${c.level}（未点亮）` : `Lv.${c.level}`) : c.badge_absent ? '灯牌未点亮' : '未公开'}`}
               </span>
             </div>
           ))}
@@ -1109,7 +1109,7 @@ function UserQueryPanel() {
               <span className="uq-club-title">{e.label}</span>
               <span className="uq-club-meta">
                 {e.joined === true
-                  ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}` : '\uff08\u706f\u724c\u672a\u70b9\u4eae\uff09'}`
+                  ? `已加入${e.level != null ? ` · 灯牌 Lv.${e.level}${e.fans_badge_status === 2 ? '（未点亮）' : ''}` : '\uff08\u706f\u724c\u672a\u70b9\u4eae\uff09'}`
                   : e.joined === false
                     ? null
                     : e.anchor_uid && !e.fandom_id
