@@ -629,6 +629,21 @@ def query_lib_check_add(payload: dict) -> dict:
             label = alias.get("nickname") or ""
             unique_id = raw if raw == alias.get("uid") else ""
     if not sec:
+        # 2026-12-25: name search via the web template replay (same chain
+        # as /api/users/search; exact match on nickname/unique_id)
+        try:
+            from .web_search_replay import search_candidates
+            cands = search_candidates(raw, count=10) or []
+            for c in cands:
+                if (c.get("nickname") or "").strip() == raw.strip() or (
+                        c.get("unique_id") or "").strip().lower() == raw.strip().lower():
+                    sec = c["sec_uid"]
+                    label = c.get("nickname") or ""
+                    unique_id = c.get("unique_id") or ""
+                    break
+        except Exception:
+            pass
+    if not sec:
         # share-link 302 resolve
         try:
             resp = _httpx.get(raw, follow_redirects=False, timeout=8)

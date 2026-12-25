@@ -1799,10 +1799,12 @@ function StreamerSearchModal({ onClose, onChanged }) {
                       {candidate.ip_location ? ` · ${candidate.ip_location}` : ''}
                     </span>
                   </div>
-                  <button className="secondary" onClick={() => addCandidate(candidate)}
-                    disabled={inLib || addingSec === candidate.sec_uid}>
-                    {inLib ? '已入库' : (addingSec === candidate.sec_uid ? '添加中…' : (<><Plus size={16} /> 添加到主播库</>))}
-                  </button>
+                  <div className="lib-actions">
+                    <button className="secondary" onClick={() => addCandidate(candidate)}
+                      disabled={inLib || addingSec === candidate.sec_uid}>
+                      {inLib ? '已入库' : (addingSec === candidate.sec_uid ? '添加中…' : (<><Plus size={16} /> 添加到主播库</>))}
+                    </button>
+                  </div>
                 </article>
               );
             })}
