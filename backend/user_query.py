@@ -1233,6 +1233,7 @@ def query_lib_membership(uid: str, token: str) -> list[dict]:
                         lm = meta.get("light_medal_cnt")
                         entry["level"] = (badge or {}).get("level")
                         entry["joined_days"] = jd
+                        entry["fans_badge_status"] = (badge or {}).get("fans_badge_status")
                         entry["joined"] = bool((jd or 0) > 0 or (lm or 0) > 0
                                                or (badge or {}).get("fans_badge_status"))
                 except Exception:

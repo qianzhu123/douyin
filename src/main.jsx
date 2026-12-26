@@ -1082,8 +1082,16 @@ function UserQueryPanel() {
         <div className="user-query-clubs">
           <div className="uq-clubs-title">
             {(() => {
-              const nMember = ownClubs.filter((c) => c.is_member).length
-              return `粉丝团（加入 ${nMember} 个）`
+              // count joined across BOTH sources, dedup by fandom id
+              const libJoined = (result?.query_lib_membership || [])
+                .filter((e) => e.joined === true)
+              const ownFids = new Set(ownClubs
+                .filter((c) => c.is_member && c.fandom_id)
+                .map((c) => String(c.fandom_id)))
+              const extra = libJoined
+                .filter((e) => !ownFids.has(String(e.fandom_id))).length
+              const nMember = ownClubs.filter((c) => c.is_member).length + extra
+              return `\u7c89\u4e1d\u56e2\uff08\u52a0\u5165 ${nMember} \u4e2a\uff09`
             })()}
           </div>
           {ownClubs.filter((c) => !c.badge_only).map((c) => (
