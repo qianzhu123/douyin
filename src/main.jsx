@@ -1112,7 +1112,8 @@ function UserQueryPanel() {
       {result?.query_lib_membership?.length > 0 && (
         <div className="uq-section">
           <div className="uq-lib-head">查询库主播粉丝团检测</div>
-          {result.query_lib_membership.filter((e) => e.joined !== false).map((e) => (
+          {result.query_lib_membership.filter((e) => e.joined !== false
+            && e.sec_uid !== u?.sec_uid).map((e) => (
             <div key={e.sec_uid} className="uq-club-row">
               <span className="uq-club-title">{e.label}</span>
               <span className="uq-club-meta">
