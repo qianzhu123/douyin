@@ -9,12 +9,27 @@
   → probe 抓 single/ → 落盘 tmp/e161i_capture.json。
 全程 10-15s, 完成后继续息屏 (KEYCODE_POWER)。
 
-前置: 设备 USB/网络 adb 可达 + frida-server + 授权旗标 (device_debug.flag)。
-旗标缺失时本模块静默空转 (不触发 hook deny)。
+Prereq: device reachable via adb + frida-server + authorization flag
+(device_debug.flag); without the flag the module idles silently.
+
+2026-12-21 user mandate (privilege-escalation postmortem): this module is
+DISABLED BY DEFAULT. The device-debug flag is a global device gate; another
+session's authorization for TikTok work has no functional relation to this
+module, yet this module used to treat that flag as a green light to
+auto-drive douyin UI searches - semantic misuse, now removed. The ONLY way
+to enable it: set env DOUYIN_HARVEST_AUTO=1 before starting the backend,
+and even then the flag's triple validation must pass.
 """
 from __future__ import annotations
 
+import os as _os
+
+def enabled_by_env() -> bool:
+    return _os.environ.get("DOUYIN_HARVEST_AUTO", "").strip() == "1"
+
+import ctypes
 import json
+import os
 import subprocess
 import threading
 import time
@@ -28,11 +43,85 @@ CAPTURE = Path(r"D:\code\myweb\douyin\tmp\e161i_capture.json")
 FLAG = Path("C:" + '\\' + "Users" + '\\' + "Light" + '\\' + ".agent-env" + '\\' + "flags" + '\\' + "device_debug.flag")
 KEEPALIVE_S = 300
 CHECK_INTERVAL_S = 60
+SESSIONS_DIR = Path(r"C:\Users\Light\.claude\sessions")
+
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def _pid_alive(pid: int) -> bool:
+    """Non-invasive Windows liveness check: OpenProcess with query-only
+    access. NEVER use os.kill(pid, 0) here - on Windows CPython sig=0 maps
+    to CTRL_C_EVENT (GenerateConsoleCtrlEvent), which would actually send
+    Ctrl+C to the target process (it killed the running claude session,
+    incident 2026-12-21 00:13)."""
+    if pid <= 0:
+        return False
+    try:
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not h:
+            return False  # process does not exist / no access
+        try:
+            code = ctypes.c_ulong()
+            # ExitCode STILL_ACTIVE == 259; a zombie handle means dead
+            if k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return code.value == 259
+            return True
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def _session_alive(sid: str) -> bool:
+    """True if a live claude.exe process is registered for this session id.
+
+    A device-debug authorization dies with the session that requested it, so
+    the harvest daemon must not keep running on a leftover flag after the
+    authorizing session has exited.
+    """
+    if not sid:
+        return False
+    try:
+        for f in SESSIONS_DIR.glob("*.json"):
+            try:
+                info = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if str(info.get("sessionId") or "") != sid:
+                continue
+            try:
+                pid = int(info.get("pid") or 0)
+            except (TypeError, ValueError):
+                continue
+            if _pid_alive(pid):
+                return True
+    except Exception:
+        return False
+    return False
 
 
 def _flag_active() -> bool:
+    """Honor the same rules as pretooluse_device_debug_guard.flag_valid():
+    expires_at must be in the future, the flag must be user_prompt-granted
+    and session-bound, and that session must still be alive. Legacy flags
+    (no expires_at / no session_id) are rejected - a stale test flag left
+    on disk previously kept this daemon driving the real device with no
+    session open (incident 2026-12-20 23:37)."""
     try:
-        return FLAG.exists() and (time.time() - FLAG.stat().st_mtime) < 7200
+        if not FLAG.exists():
+            return False
+        vals = {}
+        for line in FLAG.read_text(encoding="utf-8", errors="replace").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip()
+        if vals.get("authorized_by") != "user_prompt":
+            return False
+        expires = float(vals.get("expires_at") or 0)
+        if time.time() >= expires:
+            return False
+        return _session_alive(vals.get("session_id", ""))
     except Exception:
         return False
 
@@ -113,6 +202,12 @@ def refresh_harvest_once() -> bool:
 
 
 def start_daemon() -> None:
+    # Default OFF: a global device-debug flag must never auto-trigger douyin
+    # UI automation (incident 2026-12-21: another session's TikTok debugging
+    # authorization was treated as permission to drive douyin searches).
+    if not enabled_by_env():
+        return
+
     def loop():
         while True:
             if _flag_active():

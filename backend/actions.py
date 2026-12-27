@@ -18,6 +18,18 @@ Discipline:
     to the same endpoint), caller-facing refuse codes surfaced verbatim.
   - Every response checked for status_code in (0, 8?) before reporting ok;
     anything else surfaces the raw code+msg to the caller.
+
+2026-12-27 refresh (unlike two videos, user-requested):
+  - sc=8 root cause confirmed live: data/actions_tokens/ had NO __digg path
+    override; base snapshot headers fail path binding. Re-harvested via e156b
+    probe (tap like once on the home feed) -> device_main__digg.json, 24
+    headers; digg replays (like AND unlike) verified sc=0 afterwards.
+  - Header snapshots are CREDENTIALS: data/actions_tokens/ is gitignored
+    (never commit). Lifespan ~14d -> re-harvest the same way when stale.
+  - snssdk1128://aweme/detail/ deep link can wedge the app into a
+    "network error" detail page (server data never loads, cold restart
+    does not fix it); the home feed stays healthy. For any in-app harvest,
+    drive from the home feed, not the deep link.
 """
 from __future__ import annotations
 

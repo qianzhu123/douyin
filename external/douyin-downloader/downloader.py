@@ -88,7 +88,7 @@ def _sanitize_filename(title: str) -> str:
     title = re.sub(r'[<>:"/\\|?*]', '', title)
     title = title.strip().strip('.')
     if len(title) > 100:
-        title = title[:100]
+        title = title[:100].strip().strip('.')  # truncation may leave trailing space/dot -> Windows rejects
     if not title:
         title = f"douyin_{int(time.time())}"
     return title
