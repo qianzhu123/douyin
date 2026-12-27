@@ -559,14 +559,18 @@ def check_all_status() -> dict:
 # 用户指定固定时刻 (2026-11-02): 每天 12:00 检测一次, 不做高频轮询。
 # 实现每分钟醒一次看钟, 到点且当日未跑过就触发; 若凌晨时后端没开机,
 # 当天任意时刻启动后端都会补跑一次 (跨日补跑语义)。
+_auto_sign_day = ""
 _auto_check_day: str = ""  # 已自动检测过的日期 (YYYYMMDD)
 
 AUTO_CHECK_HOUR = 0   # 每天凌晨 00:00 整点自动全量检测 (用户指定; 12点旧版已废弃)
 AUTO_CHECK_MIN = 0
 
 
+AUTO_SIGN_HOUR = 0    # 每天凌晨 00:30 自动一键签到全部 (2026-12-27 用户指定)
+AUTO_SIGN_MIN = 30    # 排在 00:00 全量检测之后, 检测完成 token 数据最新
+
 def _auto_check_loop() -> None:
-    global _auto_check_day
+    global _auto_check_day, _auto_sign_day
     while True:
         try:
             lt = time.localtime()
@@ -580,6 +584,17 @@ def _auto_check_loop() -> None:
                 started = start_check_all()
                 if started.get("started") or started.get("reason") == "no tokens":
                     _auto_check_day = day_str  # 无凭证也标记, 不再空转重试
+            # 2026-12-27: 每日自动一键签到全部 (00:30 起, 当天未跑过则触发;
+            # 服务器断链语义 = 已签团幂等跳过, 重复触发无副作用)
+            sign_due = (lt.tm_hour, lt.tm_min) >= (AUTO_SIGN_HOUR, AUTO_SIGN_MIN)
+            if sign_due and day_str != _auto_sign_day:
+                tokens = load_tokens()
+                for a in tokens:
+                    try:
+                        start_sign(a["label"], a["token"])
+                    except Exception:
+                        pass
+                _auto_sign_day = day_str
         except Exception:
             pass
         time.sleep(60)  # 每分钟看一次钟
