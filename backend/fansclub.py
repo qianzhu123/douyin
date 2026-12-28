@@ -479,6 +479,9 @@ def start_check_all() -> dict:
         return {"started": True}
 
 
+_overview_cache_lock = __import__("threading").Lock()
+
+
 def _save_overview_cache(label: str, overview: dict) -> None:
     """检测结果落盘 (断链修复: 定时检测的结果不再只存在于函数返回值)。
 
@@ -490,6 +493,14 @@ def _save_overview_cache(label: str, overview: dict) -> None:
     之后的白天检测 (手动/签到后自动/全量) 一律不覆写, 否则 yesterdayKey 第二天
     读到的是昨晚最新累计值而不是凌晨快照 (用户实测: 昨日列显示成总亲密度)。
     """
+    try:
+        with _overview_cache_lock:
+            _save_overview_cache_locked(label, overview)
+    except Exception:
+        pass  # 缓存失败不影响检测本身
+
+
+def _save_overview_cache_locked(label: str, overview: dict) -> None:
     try:
         data: dict = {}
         if OVERVIEW_CACHE_FILE.exists():

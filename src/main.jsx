@@ -3358,6 +3358,10 @@ function App() {
             >
               <Activity size={16} /> {fansclubApi.current?.state?.signingAll ? '签到中…' : '一键签到全部'}
             </button>
+            <span style={{ fontSize: 12, color: '#64839d', alignSelf: 'center' }}
+              title="每天 00:00 自动全量检测, 00:30 自动签到全部 (幂等, 已签跳过)">
+              {'\u81ea\u52a8: \u6bcf\u65e5 00:00 \u68c0\u6d4b + 00:30 \u7b7e\u5230'}
+            </span>
           </div>
         ) : (
           <div className="top-actions">
