@@ -3359,8 +3359,17 @@ function App() {
               <Activity size={16} /> {fansclubApi.current?.state?.signingAll ? '签到中…' : '一键签到全部'}
             </button>
             <span style={{ fontSize: 12, color: '#64839d', alignSelf: 'center' }}
-              title="每天 00:00 自动全量检测, 00:30 自动签到全部 (幂等, 已签跳过)">
-              {'\u81ea\u52a8: \u6bcf\u65e5 00:00 \u68c0\u6d4b + 00:30 \u7b7e\u5230'}
+              title="\u4eca\u65e5\u7b7e\u5230\u5b8c\u6210\u72b6\u6001 (\u81ea\u52a8\u7b7e\u5230 00:30; \u7ed3\u679c\u6301\u4e45\u5316, \u91cd\u542f\u4e0d\u4e22)">
+              {(() => {
+                const done = signJobs.filter((j) => j.done || j.today);
+                if (done.length === 0) return '\u4eca\u65e5\u672a\u7b7e\u5230';
+                const parts = done.map((j) => {
+                  const t2 = j.today;
+                  const n = (t2 ? t2.ok : j.ok) ?? 0;
+                  return (j.label || '?') + ' ' + n + '\u2713';
+                });
+                return '\u4eca\u65e5\u7b7e\u5230: ' + parts.join(', ');
+              })()}
             </span>
           </div>
         ) : (

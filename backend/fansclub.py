@@ -453,7 +453,31 @@ def start_sign(label: str, token: str) -> dict:
 
 def sign_status() -> list[dict]:
     with _sign_lock:
-        return [dict(v) for v in _sign_state.values()]
+        jobs = [dict(v) for v in _sign_state.values()]
+    # 2026-12-28: attach today's persisted sign result (survives restarts)
+    try:
+        from datetime import datetime as _dt
+        hist_path = DATA_DIR / "sign_history.json"
+        today = _dt.now().strftime("%Y-%m-%d")
+        hist = _load_sign_history().get(today, {})
+        for j in jobs:
+            h = hist.get(j.get("label"))
+            if h:
+                j["today"] = {"ok": h.get("ok"), "fail": h.get("fail"),
+                               "skip": h.get("skip"),
+                               "finished_at": h.get("finished_at")}
+    except Exception:
+        pass
+    return jobs
+
+
+def _load_sign_history() -> dict:
+    try:
+        import json as _json
+        return _json.loads((DATA_DIR / "sign_history.json").read_text(
+            encoding="utf-8"))
+    except Exception:
+        return {}
 
 
 # ---- 全账户检查 (后台线程池并发; 每天0点前端触发 + 手动触发共用) ----
