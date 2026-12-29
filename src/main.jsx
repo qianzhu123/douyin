@@ -2898,6 +2898,17 @@ function LiveAnalysisPanel() {  const [input, setInput] = React.useState('');
 
 function App() {
   const [accounts, setAccounts] = React.useState([]);
+  // 2026-12-29: today sign status for the top-bar span (fetched once +
+  // on interval; sign-status carries the persisted history per label)
+  const [topSignStatus, setTopSignStatus] = React.useState([]);
+  React.useEffect(() => {
+    const load = () => fetch(`${API_BASE}/api/fansclub/sign-status`)
+      .then((x) => x.json()).then((d) => setTopSignStatus(d.jobs || []))
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, []);
   // 左侧导航/顶栏按钮组共用的当前区块 (滚到粉丝团区域时顶栏切为粉丝团操作, 用户指定 2026-11-04)
   const [activeSection, setActiveSection] = React.useState('');
   const fansclubApi = React.useRef(null);
@@ -3361,7 +3372,7 @@ function App() {
             <span style={{ fontSize: 12, color: '#64839d', alignSelf: 'center' }}
               title="\u4eca\u65e5\u7b7e\u5230\u5b8c\u6210\u72b6\u6001 (\u81ea\u52a8\u7b7e\u5230 00:30; \u7ed3\u679c\u6301\u4e45\u5316, \u91cd\u542f\u4e0d\u4e22)">
               {(() => {
-                const done = signJobs.filter((j) => j.done || j.today);
+                const done = topSignStatus.filter((j) => j.done || j.today);
                 if (done.length === 0) return '\u4eca\u65e5\u672a\u7b7e\u5230';
                 const parts = done.map((j) => {
                   const t2 = j.today;
