@@ -127,7 +127,42 @@ try {
             & "D:\code\myweb\douyin\scripts\restart.ps1" >> $logFile 2>&1
             [IO.File]::WriteAllText($stateFile2, "0", (New-Object System.Text.UTF8Encoding($false)))
             Log "backend restart issued for fetch-state driver recovery"
+
+# ---- 2c. live-monitor room resolve driver check (2026-12-30) ----
+# The monitor's room resolve also spawns playwright drivers; when the
+# backend driver env degrades, rooms accumulate resolve_fails. Any room
+# with resolve_fails >= 3 counts as a strike; two consecutive strikes ->
+# restart the backend.
+try {
+    $r3 = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8000/api/live-monitor/status" -TimeoutSec 10
+    $lm = $r3.Content | ConvertFrom-Json
+    $maxFails = 0
+    foreach ($room in $lm.rooms) {
+        if ($room.resolve_fails -gt $maxFails) { $maxFails = $room.resolve_fails }
+    }
+    if ($maxFails -ge 3) {
+        $stateFile3 = "D:\code\myweb\douyin\scripts\watchdog_monitor_state.txt"
+        $count3 = 0
+        if (Test-Path $stateFile3) {
+            $raw3 = (Get-Content $stateFile3 -Raw) -replace "\uFEFF", ""
+            try { $count3 = [int]($raw3.Trim()) } catch { $count3 = 0 }
         }
+        $count3++
+        [IO.File]::WriteAllText($stateFile3, "$count3", (New-Object System.Text.UTF8Encoding($false)))
+        Log "monitor resolve_fails=$maxFails (consecutive=$count3)"
+        if ($count3 -ge 2) {
+            Log "monitor driver death persisted - restarting backend"
+            & "D:\code\myweb\douyin\scripts\restart.ps1" >> $logFile 2>&1
+            [IO.File]::WriteAllText($stateFile3, "0", (New-Object System.Text.UTF8Encoding($false)))
+            Log "backend restart issued for monitor driver recovery"
+        }
+    } else {
+        $stateFile3 = "D:\code\myweb\douyin\scripts\watchdog_monitor_state.txt"
+        if (Test-Path $stateFile3) { [IO.File]::WriteAllText($stateFile3, "0", (New-Object System.Text.UTF8Encoding($false))) }
+    }
+} catch {
+    # monitor status unreachable - next run re-checks
+}        }
     } else {
         $stateFile2 = "D:\code\myweb\douyin\scripts\watchdog_fetchstate_state.txt"
         if (Test-Path $stateFile2) { [IO.File]::WriteAllText($stateFile2, "0", (New-Object System.Text.UTF8Encoding($false))) }
