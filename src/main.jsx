@@ -691,17 +691,7 @@ function FansClubPanel({ apiRef }) {
           <h2>粉丝团签到</h2>
           <p>
             凭证账户 {accounts.length} 个{overview?.ok && ` · ${overview.label}：${clubs.length} 团，今日已签 ${clubs.filter((c) => (c.factor && new Date(c.factor * 1000) >= new Date(`${todayKey}T00:00:00+08:00`)) || clubSignState[c.anchor_id]?.startsWith('ok:')).length}`}
-            {(() => {
-              const done = panelSignStatus.filter((j) => (j.done || j.today)
-                && (((j.today && (j.today.ok + j.today.skip + j.today.fail)) || ((j.ok + j.skip + j.fail) || 0)) > 0));
-              if (done.length === 0) return '\u4eca\u65e5\u7b7e\u5230: \u672a\u7b7e\u5230';
-              const parts = done.map((j) => {
-                const t2 = j.today;
-                const n = (t2 ? t2.ok : j.ok) ?? 0;
-                return (j.label || '?') + ' ' + n + '\u2713';
-              });
-              return '\u4eca\u65e5\u7b7e\u5230: ' + parts.join(', ');
-            })()}
+            {panelSignStatus.some((j) => (j.done || j.today)) ? '\u4eca\u65e5\u7b7e\u5230\u5df2\u5b8c\u6210' : '\u4eca\u65e5\u672a\u7b7e\u5230'}
           </p>
         </div>
         {/* 重载凭证/检查全部/一键签到全部已移至顶栏 (滚到本区域时顶栏切换为这三个置顶按钮, 用户指定 2026-11-04) */}
