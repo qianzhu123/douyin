@@ -153,6 +153,17 @@ function SideNav({ active, onActive }) {
 
 function FansClubPanel({ apiRef }) {
   const [accounts, setAccounts] = React.useState([]);
+  // 2026-12-30: panel-local sign completion status (self-contained fetch;
+  // topSignStatus lives in App scope and is NOT visible here)
+  const [panelSignStatus, setPanelSignStatus] = React.useState([]);
+  React.useEffect(() => {
+    const load = () => fetch(API_BASE + '/api/fansclub/sign-status')
+      .then((x) => x.json()).then((d) => setPanelSignStatus(d.jobs || []))
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, []);
   const [selected, setSelected] = React.useState('');
   // 各账户检查结果缓存: {label: overview} — 切换不丢, 刷新也不丢(localStorage), 手动「检查」才更新
   const [overviewMap, setOverviewMap] = React.useState(() => {
@@ -681,7 +692,7 @@ function FansClubPanel({ apiRef }) {
           <p>
             凭证账户 {accounts.length} 个{overview?.ok && ` · ${overview.label}：${clubs.length} 团，今日已签 ${clubs.filter((c) => (c.factor && new Date(c.factor * 1000) >= new Date(`${todayKey}T00:00:00+08:00`)) || clubSignState[c.anchor_id]?.startsWith('ok:')).length}`}
             {(() => {
-              const done = topSignStatus.filter((j) => (j.done || j.today)
+              const done = panelSignStatus.filter((j) => (j.done || j.today)
                 && (((j.today && (j.today.ok + j.today.skip + j.today.fail)) || ((j.ok + j.skip + j.fail) || 0)) > 0));
               if (done.length === 0) return '\u4eca\u65e5\u7b7e\u5230: \u672a\u7b7e\u5230';
               const parts = done.map((j) => {
