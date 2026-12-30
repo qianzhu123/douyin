@@ -17,6 +17,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def search_candidates(keyword: str, count: int = 20) -> list[dict]:
     """协议链搜索用户 → [{sec_uid, nickname, douyin_id, uid, follower_count}]."""
+    # 2026-12-30: gated like user_query's fallback - the oracle cold-starts
+    # frida+aweme per call and popup-loops when the device is absent.
+    import os as _os
+    if not _os.environ.get("DOUYIN_DEVICE_ORACLE"):
+        raise RuntimeError("device oracle disabled (no DOUYIN_DEVICE_ORACLE=1)")
     from backend import search_oracle
     d = search_oracle.search(keyword, count=count)
     found: dict[str, dict] = {}

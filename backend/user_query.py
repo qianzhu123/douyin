@@ -212,6 +212,14 @@ def _resolve_via_name_search(text: str) -> str | None:
         # 2026-12-18: name_search_v2 通道已死 (e125 头组 18.6 天) — 回落
         # search_oracle (设备 oracle 链, 设备在场时可用)。
         try:
+            # 2026-12-30: DISABLED without device authorization - SignOracle
+            # cold-starts frida+aweme on the device PER CALL; with the device
+            # absent each attempt spawns a dying aweme process = 0xc0000142
+            # popup loop on the user's desktop. This fallback needs an
+            # explicit DOUYIN_DEVICE_ORACLE=1 env to run.
+            import os as _os
+            if not _os.environ.get("DOUYIN_DEVICE_ORACLE"):
+                raise RuntimeError("device oracle disabled (no DOUYIN_DEVICE_ORACLE=1)")
             from . import search_oracle
             d = search_oracle.search(text, count=20)
             # 深扫全部 user 卡 (unique_id/nickname 精确匹配在下方统一做)
