@@ -195,12 +195,12 @@ if ($backendAlready) {
     # backend never binds port 8000 -> "backend not ready in 30s" popup.
     # Use the tools uv venv absolute path (has fastapi/uvicorn/playwright/httpx).
     $BackendPython = "D:\tools\Dev\Runtime\uvenvs\tools\Scripts\python.exe"
+    # 2026-12-30: shim launch (see restart.ps1 note) - no file-handle
+    # redirects into the backend process (playwright driver killer).
     Start-HiddenProcess `
         -FilePath $BackendPython `
-        -ArgumentList @("-X", "utf8", "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "8000") `
-        -WorkingDirectory $ProjectRoot `
-        -StdOut $BackendLog `
-        -StdErr $BackendErr
+        -ArgumentList @("-X", "utf8", "backend\uvicorn_shim.py") `
+        -WorkingDirectory $ProjectRoot
     $backendReady = Wait-PortReady -Port 8000 -TimeoutSeconds 30 -HealthCheck {
         (Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8000/api/health" -TimeoutSec 2).StatusCode -eq 200
     }

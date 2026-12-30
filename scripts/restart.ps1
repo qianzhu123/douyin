@@ -28,12 +28,14 @@ foreach ($logFile in @($BackendLog, $BackendErr)) {
         try { Set-Content -LiteralPath $logFile -Value "" -Encoding UTF8 -ErrorAction Stop } catch {}
     }
 }
+# 2026-12-30: launch via uvicorn_shim (no file-handle redirects - they
+# were inherited by playwright node drivers and broke their stdio pipes,
+# recurring 'Connection closed while reading from the driver'). The shim
+# opens backend.log/backend.err.log itself from inside the process.
 Start-Process `
     -FilePath "D:\tools\Dev\Runtime\uvenvs\tools\Scripts\python.exe" `
-    -ArgumentList @("-X", "utf8", "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "8000") `
+    -ArgumentList @("-X", "utf8", "backend\uvicorn_shim.py") `
     -WorkingDirectory $ProjectRoot `
-    -RedirectStandardOutput $BackendLog `
-    -RedirectStandardError $BackendErr `
     -WindowStyle Hidden | Out-Null
 
 $deadline = (Get-Date).AddSeconds(30)
