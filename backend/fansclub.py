@@ -431,6 +431,25 @@ def _do_sign(label: str, token: str) -> None:
                  signed_anchors=signed_anchors,
                  finished_at=time.time())
     state["log"].append(f"完成: 签 {ok} / 跳过 {skip} / 失败 {fail}")
+    # 2026-12-28: persist completion (sign_status reads it; survives restart)
+    try:
+        from datetime import datetime as _dt
+        import json as _json
+        hist_path = DATA_DIR / "sign_history.json"
+        hist = {}
+        if hist_path.exists():
+            hist = _json.loads(hist_path.read_text(encoding="utf-8"))
+        today = _dt.now().strftime("%Y-%m-%d")
+        hist.setdefault(today, {})[label] = {
+            "ok": ok, "fail": fail, "skip": skip,
+            "finished_at": time.time(),
+        }
+        keep = sorted(hist.keys())[-30:]
+        hist = {k: hist[k] for k in keep}
+        hist_path.write_text(_json.dumps(hist, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
+    except Exception:
+        pass
     # 2026-11-09 用户澄清: 签到完不要自动检测 (用户否认说过"签到完必须检测",
     # 此前自动检测是误记) — 一键签到只做签到; 状态要刷新由用户自己点检测。
 

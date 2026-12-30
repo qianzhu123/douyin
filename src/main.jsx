@@ -3372,7 +3372,8 @@ function App() {
             <span style={{ fontSize: 12, color: '#64839d', alignSelf: 'center' }}
               title="\u4eca\u65e5\u7b7e\u5230\u5b8c\u6210\u72b6\u6001 (\u81ea\u52a8\u7b7e\u5230 00:30; \u7ed3\u679c\u6301\u4e45\u5316, \u91cd\u542f\u4e0d\u4e22)">
               {(() => {
-                const done = topSignStatus.filter((j) => j.done || j.today);
+                const done = topSignStatus.filter((j) => (j.done || j.today)
+                  && (((j.today && (j.today.ok + j.today.skip + j.today.fail)) || ((j.ok + j.skip + j.fail) || 0)) > 0));
                 if (done.length === 0) return '\u4eca\u65e5\u672a\u7b7e\u5230';
                 const parts = done.map((j) => {
                   const t2 = j.today;
