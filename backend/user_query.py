@@ -691,6 +691,24 @@ def query_user(raw_text: str) -> dict:
             if not sec:
                 sec = resolve_douyin_id(parsed["value"])
             if not sec:
+                # 2026-12-26: web template replay search (zero-device,
+                # captcha-trust based) - exact match on nickname/unique_id
+                try:
+                    from .web_search_replay import search_candidates as _wsr
+                    for c in (_wsr(parsed["value"], count=8) or []):
+                        if ((c.get("nickname") or "").strip() == parsed["value"].strip()
+                                or (c.get("unique_id") or "").strip().lower() == parsed["value"].strip().lower()):
+                            sec = c["sec_uid"]
+                            try:
+                                _alias_store(parsed["value"], sec,
+                                             c.get("uid") or "",
+                                             c.get("nickname") or "")
+                            except Exception:
+                                pass
+                            break
+                except Exception:
+                    pass
+            if not sec:
                 # 2026-12-23: zero-device legacy reverse resolve (unique_id=
                 # param, no signature) - stable when v2/SPA/oracle all dead
                 ident = _legacy_resolve_by_id(parsed["value"])
