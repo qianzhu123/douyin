@@ -102,3 +102,36 @@ try {
 } catch {
     # probe endpoint itself failing - likely transient, next run re-checks
 }
+
+# ---- 2b. liked fetch-state driver check (2026-12-30) ----
+# The account probe above now uses the cookie fallback and can no longer
+# see driver deaths. The real signal: /api/liked/fetch-state error field
+# (set by the fetch worker when the playwright driver dies mid-fetch).
+# Two consecutive driver errors -> restart the backend (fresh driver env).
+try {
+    $r2 = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8000/api/liked/fetch-state" -TimeoutSec 10
+    $fs = $r2.Content | ConvertFrom-Json
+    $fsErr = [string]$fs.error
+    if ($fsErr -match "driver") {
+        $stateFile2 = "D:\code\myweb\douyin\scripts\watchdog_fetchstate_state.txt"
+        $count2 = 0
+        if (Test-Path $stateFile2) {
+            $raw2 = (Get-Content $stateFile2 -Raw) -replace "\uFEFF", ""
+            try { $count2 = [int]($raw2.Trim()) } catch { $count2 = 0 }
+        }
+        $count2++
+        [IO.File]::WriteAllText($stateFile2, "$count2", (New-Object System.Text.UTF8Encoding($false)))
+        Log "fetch-state driver error (consecutive=$count2)"
+        if ($count2 -ge 2) {
+            Log "fetch-state driver death persisted - restarting backend"
+            & "D:\code\myweb\douyin\scripts\restart.ps1" >> $logFile 2>&1
+            [IO.File]::WriteAllText($stateFile2, "0", (New-Object System.Text.UTF8Encoding($false)))
+            Log "backend restart issued for fetch-state driver recovery"
+        }
+    } else {
+        $stateFile2 = "D:\code\myweb\douyin\scripts\watchdog_fetchstate_state.txt"
+        if (Test-Path $stateFile2) { [IO.File]::WriteAllText($stateFile2, "0", (New-Object System.Text.UTF8Encoding($false))) }
+    }
+} catch {
+    # fetch-state unreachable - next run re-checks
+}
